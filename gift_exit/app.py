@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import config, page, seed, view
 from .agent import Agent, Refused
 from .gateway import GatewayError
+from .records import stamp
 
 AGENT = None
 WRITING = threading.Lock()
@@ -104,6 +105,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.go(back, str(no))
         except GatewayError:
             return self.go(back, "A connected service did not answer. Try once more in a minute.")
+        except Exception as error:
+            print(stamp(), path, repr(error), flush=True)
+            return self.reply(500, page.problem("That failed", "Something broke on this side. What was saved before that is still there."))
         self.go(back, said)
 
     def go(self, back, said):

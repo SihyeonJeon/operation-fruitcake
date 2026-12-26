@@ -162,7 +162,7 @@ class Page:
 
 def fetch(url, run=subprocess.run):
     """(status, bytes, error). One plain request; a store that refuses it is left alone."""
-    got = run(["curl", "-sSL", "--compressed", "--max-time", "20", "--max-filesize", "6000000", "--proto", "=https",
+    got = run(["curl", "-sSL", "--compressed", "--max-time", "20", "--max-filesize", "6000000", "--proto", "=https", "--proto-redir", "=https",
                "-A", config.USER_AGENT, "-H", "Accept: text/html,application/xhtml+xml",
                "-H", "Accept-Language: en-US,en;q=0.9", "-w", "\n%{http_code}", "--", url], capture_output=True)
     body, _, code = got.stdout.rpartition(b"\n")

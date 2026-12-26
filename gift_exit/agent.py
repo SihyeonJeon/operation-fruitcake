@@ -47,7 +47,8 @@ class Agent:
         self._room(len(gifts), len(people))
         for p in people:
             self.records.save_person(_words(p["name"]), _list(p.get("circles")), _words(p.get("likes")),
-                                     [o for o in p.get("occasions") or [] if isinstance(o, dict) and _day(o.get("date"))])
+                                     [{"name": _words(o.get("name"), 60) or "occasion", "date": _day(o["date"])}
+                                      for o in p.get("occasions") or [] if isinstance(o, dict) and _day(o.get("date"))])
         ids = []
         for g in gifts:
             giver = self.records.save_person(_words(g["giver"]))

@@ -83,6 +83,12 @@ class Model:
         return bool(self.route() and self.name)
 
     def ask(self, task, material):
+        try:
+            return self._ask(task, material)
+        except (KeyError, IndexError, TypeError, AttributeError, ValueError) as error:
+            raise GatewayError(f"The model's answer could not be read: {type(error).__name__}") from None
+
+    def _ask(self, task, material):
         text = json.dumps(material, ensure_ascii=False)
         route = self.route()
         if route == "openrouter":
@@ -100,7 +106,7 @@ class Model:
             raise NotConnected("No model connector is granted to this Sprite.")
         found = json.loads(re.sub(r"^```(?:json)?|```$", "", out.strip()))
         if not isinstance(found, dict):
-            raise GatewayError("The model's answer was not an object.")
+            raise ValueError("not an object")
         return found
 
 

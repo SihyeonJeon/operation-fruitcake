@@ -8,6 +8,7 @@ import urllib.request
 from tests.support import agent
 from gift_exit import app, config, seed, wake
 from gift_exit.agent import Refused
+from gift_exit.gateway import GatewayError
 from gift_exit.records import now, stamp
 
 NOTE = "Aunt Carol gave me a waffle maker from Target and Dave from work gave me a candle"
@@ -33,6 +34,12 @@ class Intake(unittest.TestCase):
         self.assertEqual(words.rstrip("."), NOTE)
         a.read_note(words)
         self.check_two(a)
+
+    def test_fixture_answer_that_is_not_json_leaves_the_ledger_alone(self):
+        a = agent(["openrouter"], {"chat/completions": "box_upload"})
+        with self.assertRaises(GatewayError):
+            a.read_note(NOTE)
+        self.assertEqual((a.records.gifts(), a.records.people()), ([], []))
 
     def test_without_a_model_the_note_is_refused_in_plain_words(self):
         with self.assertRaisesRegex(Refused, "none is connected yet"):
