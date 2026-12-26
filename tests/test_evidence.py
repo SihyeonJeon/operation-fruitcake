@@ -85,7 +85,7 @@ class Served(unittest.TestCase):
         self.assertEqual(self.get(f"/evidence/{s['sha256']}.bytes"), STORE_PAGE)
         self.assertEqual(hashlib.sha256(STORE_PAGE).hexdigest(), s["sha256"])
         body = self.get(f"/evidence/{s['sha256']}?q=" + urllib.parse.quote("We tell <b>everyone</b> about it.")).decode()
-        self.assertIn("This is not in the text of the page", body)
+        self.assertIn("This isn't in the text of the page", body)
         self.assertNotIn("<mark", body)
         self.assertNotIn("<b>everyone", body)
 

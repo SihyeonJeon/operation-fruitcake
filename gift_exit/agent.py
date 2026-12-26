@@ -145,7 +145,7 @@ class Agent:
         claims, best, aside = rules.settle(claims, item, store, received or now().date(), bought,
                                            chosen_by="" if reader == "word patterns" else reader)
         quiet, loud = rules.routes(claims)
-        answer = {"store": store, "read": bool(pages), "reader": reader, "claims": rules.as_dicts(claims), "quiet": quiet,
+        answer = {"store": store, "read": bool(pages), "reader": reader, "claims": rules.as_dicts(claims) if pages else [], "quiet": quiet,
                   "loud": loud, "limited": limited, "other_goods": [c.why for c in aside],
                   "last_day": {"day": best["day"].isoformat(), "how": best["how"], **{k: getattr(best["claim"], k) for k in (
                       "sentence", "url", "fetched", "sha256", "why")}} if best else None, "unread": unread, "earlier": None if pages else rules.CAPTURES.get(store),

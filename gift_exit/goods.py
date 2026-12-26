@@ -94,7 +94,7 @@ def covers(sentence, item, store=""):
         if fit == "open":
             return "unsure", f"It leaves out {listed(left)}, and the words for this gift don't settle whether it is one."
     if channel:
-        return "unsure", f"It depends on how the gift was bought ({channel.group(0)}), and the ledger doesn't hold that."
+        return "unsure", f"It speaks of one way of buying ({channel.group(0)}), and the ledger doesn't hold how this was bought."
     if main:
         return "yes", f"It names {listed(main)}."
     if GENERAL.search(text):

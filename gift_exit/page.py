@@ -56,9 +56,9 @@ def evidence(page, times, quoted, place):
         if place["heading"]:
             found.append(f'<p>The heading the agent read above it: {e(place["heading"])}</p>')
         if place["data"]:
-            found.append("<p>The page carries this text as data inside a script, and a browser fills it in.</p>")
+            found.append("<p>The page keeps this text as data inside a script, and a browser fills it in.</p>")
     elif quoted:
-        found = [f'<p role="alert">This is not in the text of the page: <q>{e(quoted)}</q></p>']
+        found = [f"<p role=\"alert\">This isn't in the text of the page: <q>{e(quoted)}</q></p>"]
     else:
         found = []
     return shell(f"{page.store}: the text the agent read", f"""<h1>{e(page.store)}: the text the agent read</h1>
@@ -133,7 +133,7 @@ def way_back(b, g):
     if not b["store"]:
         return "<p>You haven't said which store it came from.</p>"
     if b["store"] not in rules.STORES:
-        return f'<p>{e(b["store"])} is not on the list of stores this agent reads.</p>'
+        return f'<p>{e(b["store"])} isn\'t on the list of stores this agent reads.</p>'
     out = []
     if b["quiet"]:
         out.append("<h3>Ways that leave the giver out of the money</h3><ul>" + "".join(

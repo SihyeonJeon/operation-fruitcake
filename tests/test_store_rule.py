@@ -53,6 +53,7 @@ class Reading(unittest.TestCase):
     def test_a_store_that_refuses_the_page_is_reported_unread_with_the_earlier_capture(self):
         answer = agent(status=403, body=b"").read_store("Amazon")
         self.assertFalse(answer["read"])
+        self.assertEqual(answer["claims"], [])  # an unread page is no ground for "does not say"
         self.assertEqual(answer["unread"][0]["why"], "The store answered 403.")
         self.assertTrue(answer["earlier"]["captured"].startswith("2026-12-26"))
 
