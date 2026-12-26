@@ -1,0 +1,23 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "{\"claims\": [{\"topic\": \"last_day\", \"statement\": \"You have until January 24.\", \"sentence\": \"Most Target Plus\\u2122 items (excluding seasonal holiday d\\u00e9cor) will have 30 days from December 26 to make a return - items must be returned by January 24, 2027.\"}]}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 412,
+  "candidatesTokenCount": 96,
+  "totalTokenCount": 508
+ },
+ "modelVersion": "fixture-model",
+ "responseId": "fixture"
+}

@@ -6,6 +6,8 @@ After=network.target
 User=sprite
 WorkingDirectory=/home/sprite/gift-exit
 Environment=HOME=/home/sprite PYTHONUNBUFFERED=1
+# Optional settings that stay on the Sprite, such as GIFT_EXIT_MODEL=the-model-name
+EnvironmentFile=-/home/sprite/gift-exit/var/settings.env
 ExecStart=/usr/bin/python3 -m gift_exit.app
 Restart=always
 RestartSec=1

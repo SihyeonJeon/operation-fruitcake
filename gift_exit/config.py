@@ -14,7 +14,7 @@ PAGE_MAX_AGE_HOURS = 24
 
 GATEWAY = os.environ.get("GIFT_EXIT_GATEWAY", "http://sprite.internal/v1/gateway")
 PINECONE_INDEX = "gift-exit"
-MODEL_NAME = os.environ.get("GIFT_EXIT_MODEL", "")
+MODEL_NAME = os.environ.get("GIFT_EXIT_MODEL", "").removeprefix("models/")
 
 WAKE_DAYS_BEFORE = 7
 WAKE_TIME_UTC = "14:00"  # 9 am in New York
@@ -26,3 +26,6 @@ MAX_GIFTS = 60
 MAX_PEOPLE = 120
 MAX_UPLOAD = 8 * 1024 * 1024
 MAX_FILES = 60
+# Uses a day, counted in UTC. GIFT_EXIT_LIMIT_MODEL=300 in the environment changes one.
+DAY_LIMITS = {kind: int(os.environ.get(f"GIFT_EXIT_LIMIT_{kind.upper()}", usual))
+              for kind, usual in {"note": 40, "photo": 20, "memo": 20, "model": 200}.items()}

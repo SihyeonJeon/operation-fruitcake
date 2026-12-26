@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 os.environ.setdefault("GIFT_EXIT_DATA", tempfile.mkdtemp(prefix="gift-exit-test-"))
-os.environ["GIFT_EXIT_MODEL"] = "fixture/model"
+os.environ["GIFT_EXIT_MODEL"] = "fixture-model"
 
 from gift_exit.agent import Agent  # noqa: E402
 from gift_exit.gateway import Gateway  # noqa: E402
@@ -22,8 +22,8 @@ STORE_PAGE = b"""<html><head><title>Returns</title></head><body><nav>""" + b"<p>
     b"<p>Filler line number %d about other things.</p>" % i for i in range(25)) + b"</body></html>"
 
 
-def page(body=STORE_PAGE):
-    return Page("Target", "https://store.example/returns", "2026-12-26T00:00:00Z", body)
+def page(body=STORE_PAGE, store="Target"):
+    return Page(store, "https://store.example/returns", "2026-12-26T00:00:00Z", body)
 
 
 class FixtureGateway:

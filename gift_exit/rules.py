@@ -6,9 +6,11 @@ import json
 import re
 from dataclasses import asdict, dataclass
 
+from . import goods
 from .pages import even
 
 SILENT = "The store's page does not say."
+OTHER_GOODS = "The last days found on the store's page are for other goods."
 TOPICS = {
     "money": "Who gets the money, and in what form",
     "told": "Whether the giver is told",
@@ -35,6 +37,9 @@ class Claim:
     sentence: str = ""
     url: str = ""
     fetched: str = ""
+    sha256: str = ""
+    covers: str = ""  # last_day only: whether the sentence speaks of this gift, and why
+    why: str = ""
 
 
 def check(claims, pages):
@@ -48,7 +53,7 @@ def check(claims, pages):
             if found:
                 numbers = set(re.findall(r"\d+", even(claim.statement)))
                 loose = numbers - set(re.findall(r"\d+", found))
-                kept.append(Claim(claim.topic, "" if loose else claim.statement, found, page.url, page.fetched))
+                kept.append(Claim(claim.topic, "" if loose else claim.statement, found, page.url, page.fetched, page.sha256))
                 break
     for topic in TOPICS:
         if not any(c.topic == topic for c in kept):
@@ -69,6 +74,7 @@ CARD = r"\be?-?gift ?cards?\b"
 FORM = (r"gift ?card|store credit|merchandise credit|mdse credit|form of a check|merchandise card|"
         r"exchanged for|original (?:form|method) of payment|refunded to")
 PROOF = r"gift receipt|packing slip|proof of purchase|order number|registry number|confirmation email"
+TELLS = r"\bnotif(?:y|ies|ied)\b|\binform(?:s|ed)?\b|\btells?\b|\btold\b|\balert(?:s|ed)?\b"
 RETURN = r"return|refund|exchang|credit"
 PAYS = r"refund|credited|credit on|exchang|receive|offer you|provide you|returned for"
 MONTHS = {m[:3]: i for i, m in enumerate(calendar.month_name) if m}
@@ -85,23 +91,31 @@ def read_by_pattern(pages):
     claims, days = [], []
     for page in pages:
         for s in page.sentences:
-            if s.text.endswith("?") or not 25 < len(s.text) < 420:
+            if s.text.endswith("?") or not 25 < len(s.text) < 420 or re.match(r"[a-z,;)]", s.text):
                 continue
             has = lambda pattern: re.search(pattern, s.text, re.I)
             if about_a_gift(s) and has(RETURN):
                 if has(FORM) and has(PAYS) or has(rf"(?:credit|refund)\w*[^.]*{GIVER}|{GIVER}[^.]*(?:credit|refund)\w*"):
                     claims.append(Claim("money", "", s.text))
-                if has(rf"(?:notif|inform|tell|told|alert)[^.]*(?:{GIVER}|them)|{GIVER}[^.]*(?:notif|inform|told|alert)"):
+                if has(rf"(?:{TELLS})[^.]*(?:{GIVER}|them)|{GIVER}[^.]*(?:{TELLS})"):
                     claims.append(Claim("told", "", s.text))
                 if has(PROOF):
                     claims.append(Claim("proof", "", s.text))
-            if has(r"return|exchang") and windows(s.text) and not has(r"may take|process|bank|initiat|label|QR code"):
+            if (has(r"return|exchang") or about_a_gift(s) and has(r"refunded")) and windows(s.text) and not has(
+                    r"may take|process|bank|initiat|label|QR code|price match|purchases? (?:made )?before"):
                 days.append(s)
     dated = [s for s in days if any(w["day"] for w in windows(s.text))]
-    plain = [s for s in days if about_a_gift(s)] + [s for s in days if re.match(
-        r"most |you can return|you have \d+|you may also return|for our .* we accept|if you're not", s.text, re.I)]
-    claims += [Claim("last_day", "", s.text) for s in (dated or plain)[:5]]
+    plain = [s for s in days if s not in dated and (about_a_gift(s) or goods.GENERAL.search(s.text) or re.match(
+        r"you can return|you have \d+|you may also return|for our .* we accept|if you're not", s.text, re.I))]
+    claims += [Claim("last_day", "", whole(s)) for s in (dated + plain)[:12]]
     return claims
+
+
+def whole(sentence):
+    """A sentence about "it" is read with the one ahead of it, which says what "it" is."""
+    if sentence.before and re.search(r"\b(?:return|exchange) (?:it|them)\b|^(?:these|this|those)\b", sentence.text, re.I):
+        return f"{sentence.before} {sentence.text}"
+    return sentence.text
 
 
 def windows(text):
@@ -137,31 +151,53 @@ def _date(parts, after):
         return None
 
 
-def last_day(claims, received):
-    """The earliest last day the quoted sentences give for something received on `received`.
-    Returns (date, sentence, how) or None. The earliest is used because a sentence can cover
-    one kind of goods, and an early reminder costs less than a late one."""
-    options = []
-    for claim in claims:
-        if claim.topic != "last_day" or not claim.sentence:
-            continue
-        for w in windows(claim.sentence):
-            if w["day"]:
-                if w["bought"]:
-                    start = _date(w["bought"][0], dt.date(received.year, 1, 1))
-                    if start and start > received:
-                        continue
-                end = _date(w["day"], received)
-                how = "a date on the store's page"
-            else:
-                end = received + dt.timedelta(days=w["days"])
-                how = (f"{w['days']} days counted from {received.isoformat()}, the day you got it. "
-                       "Stores count from the purchase, so the real day can be earlier.")
-            if end and end >= received:
-                options.append((end, claim.sentence, how, bool(w["day"])))
-    dated = [o for o in options if o[3]]
-    best = min(dated or options, key=lambda o: o[0], default=None)
-    return best[:3] if best else None
+def settle(claims, item, store, received, bought=None, chosen_by=""):
+    """Finds the last day for this gift. Returns (claims, last day or None, sentences set aside).
+
+    A sentence counts only when it covers the gift. One that names other goods is set aside, and
+    one that plain words can't place stays in view, marked, when it would bring the day forward.
+    A model's choice settles what plain words leave open; it can't bring back other goods. A date
+    on the page goes before a count of days; between several, the earliest."""
+    rest = [c for c in claims if c.topic != "last_day" or not c.sentence]
+    asked = [c for c in claims if c.topic == "last_day" and c.sentence]
+    sure, unsure, aside = [], [], []
+    for c in asked:
+        c.covers, c.why = goods.covers(c.sentence, item, store)
+        if c.covers == "unsure" and chosen_by:
+            c.covers, c.why = "yes", f"{chosen_by} picked it for this gift. {c.why}"
+        ends = _ends(c.sentence, received, bought)
+        (aside if c.covers == "no" else unsure if c.covers == "unsure" else sure).append((c, ends))
+    options = [(day, how, dated, c) for c, ends in sure for day, how, dated in ends]
+    best = min([o for o in options if o[2]] or options, key=lambda o: o[0], default=None)
+    if best:
+        shown = [c for c, ends in sure if any(day == best[0] and dated == best[2] for day, _, dated in ends)][:2]
+        doubt = [c for c, ends in unsure if any(day < best[0] and (dated or not best[2]) for day, _, dated in ends)][:3]
+    else:
+        shown, doubt = [c for c, _ in sure[:2]], [c for c, ends in unsure if ends][:3]
+    kept = rest + shown + doubt
+    if asked and not shown + doubt:
+        kept.append(Claim("last_day", OTHER_GOODS))
+    return kept, {"day": best[0], "how": best[1], "claim": best[3]} if best else None, [c for c, _ in aside]
+
+
+def _ends(sentence, received, bought):
+    """The last days a sentence gives for a gift, as (date, how it was found, whether the page gives the date)."""
+    found, first = [], bought or received
+    for w in windows(sentence):
+        if w["day"]:
+            start = _date(w["bought"][0], dt.date(received.year, 1, 1)) if w["bought"] else None
+            if start and start > first:
+                continue
+            end, how = _date(w["day"], received), "a date on the store's page"
+        elif bought:
+            end, how = bought + dt.timedelta(days=w["days"]), f"{w['days']} days counted from {bought.isoformat()}, the day it was bought"
+        else:
+            end = received + dt.timedelta(days=w["days"])
+            how = (f"{w['days']} days counted from {received.isoformat()}, the day you got it. "
+                   "Stores count from the purchase, so the real day can be earlier")
+        if end and end >= received:
+            found.append((end, how, bool(w["day"])))
+    return found
 
 
 # --- the route that leaves the giver out
@@ -194,7 +230,7 @@ def routes(claims):
             continue
         to = reaches(c.sentence)
         row = {"way": way(c.sentence), "to": to, "tells": c.sentence in told, "sentence": c.sentence, "url": c.url,
-               "fetched": c.fetched}
+               "fetched": c.fetched, "sha256": c.sha256}
         if to == "you" and not row["tells"]:
             quiet.append(row)
         elif to:

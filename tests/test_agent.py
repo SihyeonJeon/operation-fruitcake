@@ -21,22 +21,22 @@ class Intake(unittest.TestCase):
         self.assertEqual([(p["name"], p["circles"]) for p in a.records.people()], [("Aunt Carol", ["family"]), ("Dave", ["work"])])
 
     def test_fixture_note_gives_two_gifts_and_two_people(self):
-        a = agent(["openrouter"], {"chat/completions": "model_note"})
+        a = agent(["gemini"], {":generateContent": "model_note"})
         a.read_note(NOTE)
         self.check_two(a)
         method, url, body = a.sent.calls[-1]
-        self.assertEqual((method, url), ("POST", f"{config.GATEWAY}/openrouter/fixture-id/api/v1/chat/completions"))
+        self.assertEqual((method, url), ("POST", f"{config.GATEWAY}/gemini/fixture-id/v1beta/models/fixture-model:generateContent"))
         self.assertIn(b"waffle maker from Target", body)
 
     def test_fixture_memo_goes_through_deepgram_to_the_same_place(self):
-        a = agent(["openrouter", "deepgram"], {"chat/completions": "model_note", "v1/listen": "deepgram_listen"})
+        a = agent(["gemini", "deepgram"], {":generateContent": "model_note", "v1/listen": "deepgram_listen"})
         words = a.hear(b"RIFF....", "audio/wav")
         self.assertEqual(words.rstrip("."), NOTE)
         a.read_note(words)
         self.check_two(a)
 
     def test_fixture_answer_that_is_not_json_leaves_the_ledger_alone(self):
-        a = agent(["openrouter"], {"chat/completions": "box_upload"})
+        a = agent(["gemini"], {":generateContent": "box_upload"})
         with self.assertRaises(GatewayError):
             a.read_note(NOTE)
         self.assertEqual((a.records.gifts(), a.records.people()), ([], []))
@@ -62,7 +62,7 @@ class Intake(unittest.TestCase):
                 self.assertEqual(a.disk.get(row["ref"]), b"\xff\xd8photo")
 
     def test_fixture_thank_you_note_is_kept_with_the_gift(self):
-        a = agent(["openrouter"], {"chat/completions": "model_thanks"})
+        a = agent(["gemini"], {":generateContent": "model_thanks"})
         gift = a.records.add_gift("waffle maker", a.records.save_person("Aunt Carol", ["family"]))
         a.thank(gift, "I like breakfast")
         self.assertIn("breakfasts", a.records.latest(gift, "thank-you")["note"])

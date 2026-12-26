@@ -1,10 +1,23 @@
 {
- "choices": [
+ "candidates": [
   {
-   "message": {
-    "role": "assistant",
-    "content": "{\"claims\": [{\"topic\": \"money\", \"statement\": \"You get a store gift card.\", \"sentence\": \"With a gift receipt, we refund the recipient on a Sample Store gift card.\"}, {\"topic\": \"told\", \"statement\": \"The giver never hears about it.\", \"sentence\": \"We never tell the purchaser that a gift was returned.\"}, {\"topic\": \"last_day\", \"statement\": \"You have until January 31.\", \"sentence\": \"Gifts bought in December can be returned within 90 days of purchase.\"}, {\"topic\": \"proof\", \"statement\": \"Bring the gift receipt within 14 days.\", \"sentence\": \"Please bring your gift receipt to any store.\"}]}"
-   }
+   "content": {
+    "parts": [
+     {
+      "text": "{\"claims\": [{\"topic\": \"money\", \"statement\": \"You get a store gift card.\", \"sentence\": \"With a gift receipt, we refund the recipient on a Sample Store gift card.\"}, {\"topic\": \"told\", \"statement\": \"The giver never hears about it.\", \"sentence\": \"We never tell the purchaser that a gift was returned.\"}, {\"topic\": \"last_day\", \"statement\": \"You have until January 31.\", \"sentence\": \"Gifts bought in December can be returned within 90 days of purchase.\"}, {\"topic\": \"proof\", \"statement\": \"Bring the gift receipt within 14 days.\", \"sentence\": \"Please bring your gift receipt to any store.\"}]}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
   }
- ]
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 412,
+  "candidatesTokenCount": 96,
+  "totalTokenCount": 508
+ },
+ "modelVersion": "fixture-model",
+ "responseId": "fixture"
 }

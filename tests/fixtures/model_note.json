@@ -1,10 +1,27 @@
 {
- "choices": [
+ "candidates": [
   {
-   "message": {
-    "role": "assistant",
-    "content": "{\"gifts\": [{\"item\": \"waffle maker\", \"giver\": \"Aunt Carol\", \"store\": \"Target\"}, {\"item\": \"candle\", \"giver\": \"Dave\"}], \"people\": [{\"name\": \"Aunt Carol\", \"circles\": [\"family\"]}, {\"name\": \"Dave\", \"circles\": [\"work\"]}]}"
-   }
+   "content": {
+    "parts": [
+     {
+      "text": "The note names two gifts.",
+      "thought": true
+     },
+     {
+      "text": "{\"gifts\": [{\"item\": \"waffle maker\", \"giver\": \"Aunt Carol\", \"store\": \"Target\"}, {\"item\": \"candle\", \"giver\": \"Dave\"}], \"people\": [{\"name\": \"Aunt Carol\", \"circles\": [\"family\"]}, {\"name\": \"Dave\", \"circles\": [\"work\"]}]}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
   }
- ]
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 412,
+  "candidatesTokenCount": 96,
+  "totalTokenCount": 508
+ },
+ "modelVersion": "fixture-model",
+ "responseId": "fixture"
 }

@@ -1,0 +1,10 @@
+{
+ "choices": [
+  {
+   "message": {
+    "role": "assistant",
+    "content": "{\"gifts\": [{\"item\": \"waffle maker\", \"giver\": \"Aunt Carol\", \"store\": \"Target\"}, {\"item\": \"candle\", \"giver\": \"Dave\"}], \"people\": [{\"name\": \"Aunt Carol\", \"circles\": [\"family\"]}, {\"name\": \"Dave\", \"circles\": [\"work\"]}]}"
+   }
+  }
+ ]
+}

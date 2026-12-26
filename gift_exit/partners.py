@@ -1,4 +1,6 @@
 """The outside services, each behind a small interface that calls the gateway."""
+import base64
+import datetime as dt
 import hashlib
 import json
 import re
@@ -7,6 +9,7 @@ import uuid
 
 from . import config
 from .gateway import Gateway, GatewayError, NotConnected
+from .records import now, stamp
 
 
 class Memory:
@@ -67,13 +70,16 @@ def sentence_id(store, text):
 
 
 class Model:
-    """One call: a task and the material in, one JSON object out."""
+    """One call: a task, the material and perhaps a picture in, one JSON object out. The gateway
+    is asked for the whole answer at once, with no streaming."""
 
-    ROUTES = ("openrouter", "gemini")
+    ROUTES = ("gemini", "openrouter")
+    PICTURES = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 
-    def __init__(self, gateway=None, name=None):
+    def __init__(self, gateway=None, name=None, limits=None, records=None):
         self.gateway = gateway or Gateway()
         self.name = config.MODEL_NAME if name is None else name
+        self.limits, self.records = limits, records
 
     def route(self):
         granted = self.gateway.connections()
@@ -82,28 +88,62 @@ class Model:
     def ready(self):
         return bool(self.route() and self.name)
 
-    def ask(self, task, material):
+    def ask(self, task, material, picture=None, fresh=False):
+        """`picture` is (media type, bytes). The same question asked again is answered from the
+        ledger's file unless `fresh`, so putting the household back costs no new calls."""
+        if not self.ready():
+            raise NotConnected("No model connector is granted to this Sprite.")
+        text = json.dumps(material, ensure_ascii=False)
+        key = hashlib.sha256(b"\0".join([self.name.encode(), task.encode(), text.encode(), *(
+            (picture[0].encode(), picture[1]) if picture else ())])).hexdigest()
+        known = None if fresh or not self.records else self.records.one("select body from answers where key=?", key)
+        if known:
+            return json.loads(known["body"])
+        if self.limits:
+            self.limits.take("model")
         try:
-            return self._ask(task, material)
+            found = self._ask(task, text, picture)
         except (KeyError, IndexError, TypeError, AttributeError, ValueError) as error:
             raise GatewayError(f"The model's answer could not be read: {type(error).__name__}") from None
+        if self.records:
+            with self.records.write() as db:
+                db.execute("delete from answers where at < ?", (stamp(now() - dt.timedelta(days=2)),))
+                db.execute("insert or replace into answers values(?,?,?)", (key, stamp(), json.dumps(found, ensure_ascii=False)))
+        return found
 
-    def _ask(self, task, material):
-        text = json.dumps(material, ensure_ascii=False)
-        route = self.route()
-        if route == "openrouter":
-            answer = self.gateway.call("openrouter", "POST", "api/v1/chat/completions", {
-                "model": self.name, "response_format": {"type": "json_object"},
-                "messages": [{"role": "system", "content": task}, {"role": "user", "content": text}]})
-            out = answer["choices"][0]["message"]["content"]
-        elif route == "gemini":
-            answer = self.gateway.call("gemini", "POST", f"v1beta/models/{self.name}:generateContent", {
-                "systemInstruction": {"parts": [{"text": task}]},
-                "contents": [{"role": "user", "parts": [{"text": text}]}],
-                "generationConfig": {"responseMimeType": "application/json"}})
-            out = "".join(p.get("text", "") for p in answer["candidates"][0]["content"]["parts"])
-        else:
-            raise NotConnected("No model connector is granted to this Sprite.")
+    def _ask(self, task, text, picture):
+        if self.route() == "gemini":
+            return self._object(self._gemini(task, text, picture))
+        return self._object(self._openrouter(task, text, picture))
+
+    def _gemini(self, task, text, picture):
+        parts = [{"text": text}]
+        if picture:
+            parts.insert(0, {"inlineData": {"mimeType": picture[0], "data": base64.b64encode(picture[1]).decode()}})
+        answer = self.gateway.call("gemini", "POST", f"v1beta/models/{self.name}:generateContent", {
+            "systemInstruction": {"parts": [{"text": task}]},
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"responseMimeType": "application/json"}})
+        if not answer.get("candidates"):
+            why = (answer.get("promptFeedback") or {}).get("blockReason", "no reason given")
+            raise GatewayError(f"The model gave no answer: {why}")
+        first = answer["candidates"][0]
+        if first.get("finishReason", "STOP") != "STOP":
+            raise GatewayError(f"The model stopped before the end: {first['finishReason']}")
+        return "".join(p.get("text", "") for p in first["content"]["parts"] if not p.get("thought"))
+
+    def _openrouter(self, task, text, picture):
+        said = text
+        if picture:
+            said = [{"type": "text", "text": text}, {"type": "image_url", "image_url": {
+                "url": f"data:{picture[0]};base64,{base64.b64encode(picture[1]).decode()}"}}]
+        answer = self.gateway.call("openrouter", "POST", "api/v1/chat/completions", {
+            "model": self.name, "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": task}, {"role": "user", "content": said}]})
+        return answer["choices"][0]["message"]["content"]
+
+    @staticmethod
+    def _object(out):
         found = json.loads(re.sub(r"^```(?:json)?|```$", "", out.strip()))
         if not isinstance(found, dict):
             raise ValueError("not an object")

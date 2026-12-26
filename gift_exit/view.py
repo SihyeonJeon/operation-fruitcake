@@ -10,7 +10,7 @@ def _person(agent, id, names):
 def gift(agent, row, names, full=False):
     out = {
         "id": row["id"], "item": row["item"], "giver": _person(agent, row["giver_id"], names), "store": row["store"],
-        "received": row["received"], "present": [_person(agent, i, names) for i in row["present"]], "said": row["said"],
+        "received": row["received"], "bought": row["bought"], "present": [_person(agent, i, names) for i in row["present"]], "said": row["said"],
         "state": row["state"], "open": row["state"] not in DECIDED,
         "last_day": {"day": row["last_day"], "from": row["last_day_from"]} if row["last_day"] else None,
         "planned": {"person": _person(agent, row["planned_for"], names), "day": row["planned_day"]} if row["planned_for"] else None,
@@ -26,6 +26,22 @@ def gift(agent, row, names, full=False):
     return out
 
 
+def sentences(agent):
+    """Every store sentence on show, once per gift, with the page it stands in."""
+    out = []
+    for row in agent.records.gifts():
+        found = agent.records.latest(row["id"], "store") or {}
+        seen = set()
+        for c in found.get("claims", []):
+            if c["sentence"] and (c["sha256"], c["sentence"]) not in seen:
+                seen.add((c["sha256"], c["sentence"]))
+                out.append({"gift": row["id"], "store": found["store"], **{k: c[k] for k in ("sha256", "fetched", "url", "sentence")}})
+        for sentence in (found.get("earlier") or {}).get("sentences", []):
+            out.append({"gift": row["id"], "store": found["store"], "sha256": "earlier-capture", "fetched": found["earlier"]["captured"],
+                        "url": found["earlier"]["url"], "sentence": sentence})
+    return out
+
+
 def state(agent, full=False):
     people = agent.records.people()
     names = {p["id"]: p["name"] for p in people}
@@ -36,6 +52,7 @@ def state(agent, full=False):
         "people": [{**p, "next_occasion": agent.next_occasion(p)} for p in people],
         "journal": agent.records.rows("select at,gift_id,text from journal order by id desc limit 50"),
         "wakes": agent.waker.pending(),
+        "limits": agent.limits.today(),
         "stores": sorted(rules.STORES),
         "connected": {"pinecone": "pinecone" in granted, "model": agent.model.name if agent.model.ready() else None,
                       "deepgram": "deepgram" in granted, "box": "box" in granted},

@@ -1,0 +1,23 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "{\"claims\": [{\"topic\": \"last_day\", \"statement\": \"You have until January 8.\", \"sentence\": \"Apple & Beats products and mobile phones (unlocked or pre-paid): You'll have 14 days from December 26 to make a return - items must be returned by January 8, 2027.\"}]}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 412,
+  "candidatesTokenCount": 96,
+  "totalTokenCount": 508
+ },
+ "modelVersion": "fixture-model",
+ "responseId": "fixture"
+}

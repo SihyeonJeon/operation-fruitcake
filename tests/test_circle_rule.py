@@ -45,7 +45,7 @@ class Generated(unittest.TestCase):
 
 class ByHand(unittest.TestCase):
     def setUp(self):
-        self.a = agent(["openrouter"], {"chat/completions": "model_people"})
+        self.a = agent(["gemini"], {":generateContent": "model_people"})
         r = self.a.records
         self.carol = r.save_person("Aunt Carol", ["family"])
         self.ned = r.save_person("Uncle Ned", ["Family"], "waffles")

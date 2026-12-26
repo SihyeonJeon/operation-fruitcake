@@ -1,10 +1,23 @@
 {
- "choices": [
+ "candidates": [
   {
-   "message": {
-    "role": "assistant",
-    "content": "{\"note\": \"Dear Aunt Carol, thank you for thinking of my breakfasts. It made me smile.\"}"
-   }
+   "content": {
+    "parts": [
+     {
+      "text": "{\"note\": \"Dear Aunt Carol, thank you for thinking of my breakfasts. It made me smile.\"}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
   }
- ]
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 412,
+  "candidatesTokenCount": 96,
+  "totalTokenCount": 508
+ },
+ "modelVersion": "fixture-model",
+ "responseId": "fixture"
 }

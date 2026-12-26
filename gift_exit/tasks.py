@@ -12,10 +12,18 @@ might mention it to the giver. "occasions" are {"name", "date"} with the date as
 owner said about the gift. Leave out what the note leaves out. "known" lists people already in the ledger; when \
 the note means one of them, use that name. "today" dates words such as yesterday."""
 
+READ_PHOTO = """The owner of a gift ledger has photographed a present they received, or the gift receipt that came with \
+it. Say what the picture shows so the ledger can be filled in.
+
+Return JSON: {"gifts": [{"item", "store", "bought"}]}. "item" is the thing in a few plain words, as its owner would \
+name it. "store" is the store the picture names. "bought" is the purchase date printed on a receipt, as YYYY-MM-DD. \
+Leave out what the picture doesn't show. "today" helps with a date printed without its year. "note" is anything the \
+owner added."""
+
 READ_STORE = """Someone wants to return a present without the person who gave it finding out. You have the text of \
 the store's own return pages. Tell them what those pages say on four topics: "money" (who is refunded and in what \
 form), "told" (whether the purchaser is told), "proof" (what the recipient needs to bring), "last_day" (the last \
-day to return this item).
+day to return this item; a page often gives other goods their own day).
 
 Return JSON: {"claims": [{"topic", "statement", "sentence"}]}. "statement" is your plain reading for this item. \
 "sentence" is the page's sentence it rests on, copied exactly; it is looked up in the page and shown next to your \

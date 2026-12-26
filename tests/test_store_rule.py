@@ -50,14 +50,8 @@ class Reading(unittest.TestCase):
         mail = next(r for r in loud if "by mail" in r["sentence"])
         self.assertEqual((mail["way"], mail["to"], mail["tells"]), ("by mail", "giver", True))
 
-    def test_last_day_is_the_earliest_the_sentences_give(self):
-        claims = [Claim("last_day", "", s) for s in (
-            "Purchases made Oct. 30 through Dec. 31 can be returned through Jan. 15, 2027.",
-            "Items bought between November 1, 2026 and December 31, 2026 can be returned through January 31, 2027.")]
-        self.assertEqual(rules.last_day(claims, dt.date(2026, 12, 25))[0], dt.date(2027, 1, 15))
-
     def test_a_store_that_refuses_the_page_is_reported_unread_with_the_earlier_capture(self):
-        answer, _ = agent(status=403, body=b"").read_store("Amazon")
+        answer = agent(status=403, body=b"").read_store("Amazon")
         self.assertFalse(answer["read"])
         self.assertEqual(answer["unread"][0]["why"], "The store answered 403.")
         self.assertTrue(answer["earlier"]["captured"].startswith("2026-12-26"))
@@ -65,8 +59,8 @@ class Reading(unittest.TestCase):
 
 class ModelFixture(unittest.TestCase):
     def test_fixture_model_reading_of_a_store_passes_through_the_check(self):
-        a = agent(["openrouter"], {"chat/completions": "model_store"})
-        claims = a.read_store("Target", "waffle maker")[1]
+        a = agent(["gemini"], {":generateContent": "model_store"})
+        claims = [Claim(**c) for c in a.read_store("Target", "waffle maker")["claims"]]
         self.assertEqual(one(claims, "money")[0].statement, "You get a store gift card.")
         self.assertEqual(one(claims, "told")[0].statement, SILENT)  # invented sentence
         self.assertEqual(one(claims, "last_day")[0].statement, SILENT)  # 30 days turned into 90

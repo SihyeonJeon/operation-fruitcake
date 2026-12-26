@@ -1,0 +1,10 @@
+{
+ "promptFeedback": {
+  "blockReason": "SAFETY"
+ },
+ "usageMetadata": {
+  "promptTokenCount": 300,
+  "totalTokenCount": 300
+ },
+ "modelVersion": "fixture-model"
+}

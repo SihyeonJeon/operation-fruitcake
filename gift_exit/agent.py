@@ -4,6 +4,7 @@ import datetime as dt
 
 from . import circles, config, rules, tasks, wake
 from .gateway import Gateway, GatewayError
+from .limits import LimitReached, Limits
 from .pages import Library
 from .partners import DiskFiles, Ears, Memory, Model, files_for, sentence_id
 from .records import DECIDED, Records, key, now, stamp
@@ -19,7 +20,8 @@ class Agent:
         self.records = records or Records()
         self.gateway = gateway or Gateway()
         self.library = library or Library(self.records)
-        self.model = model or Model(self.gateway)
+        self.limits = Limits(self.records)
+        self.model = model or Model(self.gateway, limits=self.limits, records=self.records)
         self.memory = memory or Memory(self.gateway)
         self.ears = ears or Ears(self.gateway)
         self.waker = waker or wake.Waker(self.records)
@@ -27,17 +29,40 @@ class Agent:
         self.stored = set()
 
     # intake
-    def read_note(self, note):
-        """A note in the owner's words becomes gifts and people."""
+    def read_note(self, note, heard=False):
+        """A note in the owner's words becomes gifts and people. A memo was counted when it was heard."""
         note = note.strip()
         if not note:
             raise Refused("There is nothing in the note yet.")
         if not self.model.ready():
             raise Refused("Reading a note in your own words needs the model connector, and none is connected yet. "
                           "The form below takes the same facts one by one.")
+        if not heard:
+            self.limits.take("note")
         known = [{"name": p["name"], "circles": p["circles"]} for p in self.records.people()]
         found = self.model.ask(tasks.READ_NOTE, {"note": note, "today": now().date().isoformat(), "known": known})
         return self.file(found)
+
+    def read_photo(self, picture, content_type, name, giver, giver_circles, note=""):
+        """A photo of a present or of its gift receipt becomes a gift. A picture can't say who gave
+        it, so the owner does."""
+        if not _words(giver):
+            raise Refused("Say who gave it to you. The photo can't tell.")
+        if not self.model.ready():
+            raise Refused("Reading a photo needs the model connector, and none is connected yet. "
+                          "The form below takes the same facts one by one.")
+        if content_type not in self.model.PICTURES:
+            raise Refused("That kind of picture can't be read. JPEG, PNG, WebP and HEIC can.")
+        self.limits.take("photo")
+        found = self.model.ask(tasks.READ_PHOTO, {"today": now().date().isoformat(), "note": note}, (content_type, picture))
+        gifts = [{**{k: g.get(k) for k in ("item", "store", "bought")}, "giver": giver, "said": note}
+                 for g in found.get("gifts") or [] if isinstance(g, dict) and _words(g.get("item"))]
+        if not gifts:
+            raise Refused("No present could be made out in that photo.")
+        ids = self.file({"people": [{"name": giver, "circles": giver_circles}], "gifts": gifts})
+        for id in ids:
+            self._keep(id, "photo", name, picture, content_type)
+        return ids
 
     def file(self, found):
         people = [p for p in found.get("people") or [] if isinstance(p, dict) and _words(p.get("name"))]
@@ -55,7 +80,7 @@ class Agent:
             present = [self.records.save_person(n) for n in _list(g.get("present"))]
             store = _words(g.get("store"))
             ids.append(self.records.add_gift(_words(g["item"]), giver, rules.store_named(store) or store,
-                                             _day(g.get("received")), present, _words(g.get("said"))))
+                                             _day(g.get("received")), present, _words(g.get("said")), _past(g.get("bought"))))
             self.records.note(ids[-1], "added", {"giver": _words(g["giver"])})
         return ids
 
@@ -66,10 +91,17 @@ class Agent:
     def hear(self, audio, content_type):
         if not self.ears.ready():
             raise Refused("Listening to a voice memo needs the Deepgram connector, which isn't connected yet.")
+        if not self.model.ready():
+            raise Refused("Reading what a memo says needs the model connector, and none is connected yet.")
+        self.limits.take("memo")
         return self.ears.hear(audio, content_type)
 
     def keep_file(self, gift_id, kind, name, body, content_type):
         self._gift(gift_id)
+        self.limits.take("photo")
+        self._keep(gift_id, kind, name, body, content_type)
+
+    def _keep(self, gift_id, kind, name, body, content_type):
         if len(self.records.rows("select id from files")) >= config.MAX_FILES:
             raise Refused("The file shelf is full.")
         shelf = files_for(self.gateway)
@@ -88,7 +120,7 @@ class Agent:
         return gift
 
     # the way back to the store
-    def read_store(self, store, item=""):
+    def read_store(self, store, item="", received=None, bought=None):
         """Every statement about a store, each with the sentence it stands on."""
         pages, unread = [], []
         for url in rules.STORES.get(store, []):
@@ -97,23 +129,30 @@ class Agent:
                 pages.append(page)
             else:
                 unread.append({"url": url, "why": self.library.why_not(url) or "The page came back without its text."})
-        reader, claims = "word patterns", None
+        reader, claims, limited = "word patterns", None, ""
         if pages and self.model.ready():
             try:
                 claims = self._ask_about(pages, item)
                 reader = self.model.name
+            except LimitReached as full:
+                limited = str(full)
             except (GatewayError, KeyError, ValueError, TypeError):
                 pass
         if claims is None:
             claims = rules.read_by_pattern(pages)
         claims = rules.check(claims, pages)
+        everything = list(claims)
+        claims, best, aside = rules.settle(claims, item, store, received or now().date(), bought,
+                                           chosen_by="" if reader == "word patterns" else reader)
         quiet, loud = rules.routes(claims)
         answer = {"store": store, "read": bool(pages), "reader": reader, "claims": rules.as_dicts(claims), "quiet": quiet,
-                  "loud": loud, "unread": unread, "earlier": None if pages else rules.CAPTURES.get(store),
+                  "loud": loud, "limited": limited, "other_goods": [c.why for c in aside],
+                  "last_day": {"day": best["day"].isoformat(), "how": best["how"], **{k: getattr(best["claim"], k) for k in (
+                      "sentence", "url", "fetched", "sha256", "why")}} if best else None, "unread": unread, "earlier": None if pages else rules.CAPTURES.get(store),
                   "accounts": [a for a in rules.ACCOUNTS["returns"] if a["store"] == store]}
         if pages:
-            answer["index_problem"] = self.remember_store(store, claims)
-        return answer, claims
+            answer["index_problem"] = self.remember_store(store, everything)
+        return answer
 
     def _ask_about(self, pages, item):
         text = [{"url": p.url, "text": "\n".join(
@@ -145,7 +184,7 @@ class Agent:
         for hit in self.memory.search("stores", question, top):
             page = self.library.saved(hit["url"])
             if page and page.find(hit["sentence"]):
-                hits.append(hit)
+                hits.append({**hit, "fetched": page.fetched, "sha256": page.sha256})
         return hits
 
     # someone who would like it
@@ -222,11 +261,10 @@ class Agent:
         received = dt.date.fromisoformat(gift["received"])
         store = rules.store_named(gift["store"])
         if store:
-            answer, claims = self.read_store(store, gift["item"])
-            best = rules.last_day(claims, received)
-            answer["last_day"] = {"day": best[0].isoformat(), "sentence": best[1], "how": best[2]} if best else None
-            if best and gift["last_day_from"] != "you":
-                self.records.set_gift(gift_id, last_day=best[0].isoformat(), last_day_from="store")
+            answer = self.read_store(store, gift["item"], received, dt.date.fromisoformat(gift["bought"]) if gift["bought"] else None)
+            if gift["last_day_from"] != "you":
+                best = answer["last_day"]
+                self.records.set_gift(gift_id, last_day=best["day"] if best else None, last_day_from="store" if best else None)
         else:
             answer = {"store": gift["store"], "read": False, "claims": [], "quiet": [], "loud": [], "unread": [],
                       "earlier": None, "accounts": [], "reader": ""}
@@ -240,8 +278,10 @@ class Agent:
         gift = self.records.gift(gift_id)
         if gift["state"] == "undecided" and gift["last_day"]:
             last = dt.date.fromisoformat(gift["last_day"])
-            return self.waker.set(gift_id, wake.before(last),
-                                  f"The {gift['item']}: the last day to take it back is {gift['last_day']}, and it is still undecided.")
+            found = (self.records.latest(gift_id, "store") or {}).get("last_day")
+            says = f" The store's page: \"{found['sentence']}\"" if found and gift["last_day_from"] == "store" else ""
+            return self.waker.set(gift_id, wake.before(last), f"The {gift['item']}: the last day to take it back is "
+                                  f"{gift['last_day']}, and it is still undecided.{says}")
         if gift["state"] != "planned":
             return self.waker.clear(gift_id)
         return ""
@@ -266,10 +306,12 @@ class Agent:
         giver = self.records.person(gift["giver_id"])
         try:
             note = _words(self.model.ask(tasks.THANK, {"gift": gift["item"], "giver": giver["name"],
-                                                       "known_through": giver["circles"], "said": gift["said"]}).get("note"), 1500)
+                                                       "known_through": giver["circles"], "said": gift["said"]}, fresh=not quietly).get("note"), 1500)
         except (GatewayError, KeyError, ValueError, TypeError) as error:
             if quietly:
                 return None
+            if isinstance(error, LimitReached):
+                raise
             raise Refused(f"The note could not be drafted: {error}") from None
         self.records.note(gift_id, "thank-you", {"note": note})
         return note
@@ -329,6 +371,11 @@ def _words(value, limit=160):
 def _list(value):
     value = value if isinstance(value, list) else [value]
     return [w for w in (_words(v, 60) for v in value) if w][:12]
+
+
+def _past(value):
+    day = _day(value)
+    return day if day and day <= now().date().isoformat() else None
 
 
 def _day(value):

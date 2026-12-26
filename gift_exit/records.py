@@ -17,7 +17,7 @@ create table if not exists gifts(
   id integer primary key, item text not null, giver_id integer not null references people(id),
   store text not null default '', received text not null, present text not null default '[]',
   said text not null default '', state text not null default 'undecided',
-  last_day text, last_day_from text, planned_for integer references people(id), planned_day text,
+  bought text, last_day text, last_day_from text, planned_for integer references people(id), planned_day text,
   passed_to integer references people(id));
 create table if not exists files(
   id integer primary key, gift_id integer not null references gifts(id), kind text not null,
@@ -33,6 +33,11 @@ create table if not exists journal(
 create table if not exists pages(
   url text primary key, store text not null, fetched text not null, status integer not null,
   sha256 text, error text);
+create table if not exists fetches(
+  sha256 text not null, fetched text not null, url text not null, store text not null, primary key(sha256, fetched));
+create table if not exists counts(day text not null, kind text not null, n integer not null, primary key(day, kind));
+create table if not exists answers(key text primary key, at text not null, body text not null);
+insert or ignore into fetches select sha256, fetched, url, store from pages where sha256 is not null;
 """
 
 
@@ -58,6 +63,9 @@ class Records:
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma synchronous=full")
         self.db.executescript(SCHEMA)
+        if "bought" not in {c["name"] for c in self.rows("pragma table_info(gifts)")}:
+            with self.write() as db:
+                db.execute("alter table gifts add column bought text")
 
     @contextmanager
     def write(self):
@@ -118,11 +126,11 @@ class Records:
     def gift(self, id):
         return self._gift(self.one("select * from gifts where id=?", id))
 
-    def add_gift(self, item, giver_id, store="", received=None, present=(), said=""):
+    def add_gift(self, item, giver_id, store="", received=None, present=(), said="", bought=None):
         with self.write() as db:
             return db.execute(
-                "insert into gifts(item,giver_id,store,received,present,said) values(?,?,?,?,?,?)",
-                (item, giver_id, store, received or now().date().isoformat(), json.dumps(list(present)), said)).lastrowid
+                "insert into gifts(item,giver_id,store,received,present,said,bought) values(?,?,?,?,?,?,?)",
+                (item, giver_id, store, received or now().date().isoformat(), json.dumps(list(present)), said, bought)).lastrowid
 
     def set_gift(self, id, **fields):
         names = ",".join(f"{k}=?" for k in fields)
@@ -144,6 +152,24 @@ class Records:
     def latest(self, gift_id, kind):
         row = self.one("select * from history where gift_id=? and kind=? order by id desc limit 1", gift_id, kind)
         return {"at": row["at"], **json.loads(row["body"])} if row else None
+
+    def shown_pages(self):
+        """Hashes of the pages whose sentences some gift is showing now."""
+        latest = self.rows("select body from history where id in (select max(id) from history where kind='store' group by gift_id)")
+        return {c.get("sha256") for row in latest for c in json.loads(row["body"]).get("claims", [])} - {None, ""}
+
+    # what strangers can use up in a day
+    def take(self, kind, limit):
+        """Counts one use today, unless the day's limit is reached. The check and the count are one
+        statement, so requests that arrive together can't both take the last one."""
+        with self.write() as db:
+            return limit > 0 and db.execute(
+                "insert into counts(day,kind,n) values(?,?,1) on conflict(day,kind) do update set n=n+1 where n<?",
+                (now().date().isoformat(), kind, limit)).rowcount == 1
+
+    def used(self, kind):
+        row = self.one("select n from counts where day=? and kind=?", now().date().isoformat(), kind)
+        return row["n"] if row else 0
 
     def clear(self):
         with self.write() as db:

@@ -22,6 +22,27 @@ Accounts from Reddit appear under their own heading with date and points.
 the present opened are refused, and the page says why (`gift_exit/circles.py`). A person with no circle on record is
 refused too. The same check runs again when you record giving the present away.
 
+## Check a sentence yourself
+
+Every store sentence on the page links to the text the agent read, with the sentence marked in its place, the address, the
+time of the fetch and the SHA-256 of the bytes. Where the page's markup keeps a label and its sentence apart, the view
+lists the pieces that were joined. The bytes stay on the Sprite's disk while a sentence from them is on show. From
+anywhere with `curl`:
+
+```sh
+tools/check-evidence.sh https://gift-exit-cag74.sprites.app
+```
+
+It fetches the list of sentences (`/evidence.txt`), the text and the bytes, and prints for each sentence whether it stands
+in the text and whether the hash matches.
+
+## The last day
+
+One page often gives several last days, each for different goods. The agent shows a day together with the sentence it comes
+from, and that sentence has to cover the present: one that names other goods is set aside (`gift_exit/goods.py`). When the
+words don't settle it, for example a day for marketplace orders, the sentence is shown with that remark and no day is taken
+from it. The wake-up uses the day on show.
+
 ## What each part does
 
 | Part | Job |
@@ -29,7 +50,7 @@ refused too. The same check runs again when you record giving the present away.
 | Sprite disk | One SQLite file with people, presents and every decision, plus the fetched pages |
 | `sprite-env automation` | One wake-up a week before the last day, or on the day a present is due to go out. Set and deleted from inside the Sprite, with no token on it |
 | Pinecone connector | Store sentences, searched in the owner's words, and people's likes, matched against a present. People are stored there as a number and what they like |
-| Model connector (OpenRouter or Gemini) | Reads a note, reads a store's pages, suggests people, drafts the thank-you |
+| Model connector (Gemini) | Reads a note, a photo of a present or its gift receipt, and a store's pages; suggests people; drafts the thank-you |
 | Deepgram connector | Turns a voice memo into a note |
 | Box connector | Keeps photos and paperwork. Without it they stay on the Sprite's disk |
 
@@ -43,6 +64,16 @@ ranks the people.
 `gift-exit/0.1`. On 2026-12-26 a Sprite in Virginia read 24 of them. Amazon, Kohl's, Lowe's and Sephora answered 403, and
 Nordstrom sent a page without its text. For those the agent says it could not read the page. For all but Lowe's it also shows
 sentences copied from the page earlier that day on another machine, marked with the time.
+
+Eleven of the 24 state where the money for a returned gift goes: Walmart, Target, Apple, Ulta, lululemon, Xbox, Best Buy,
+Macy's, Nike, REI and H&M.
+
+## Limits on the public page
+
+Anyone can write to the live page. In one day (UTC) it takes 40 notes, 20 photos and papers, 20 voice memos and 200 calls to
+the model, and it says so when one of them is used up. The count and the check are one SQL statement, so requests that arrive
+together can't pass the limit. Questions already answered in the last two days are answered from disk. `GIFT_EXIT_LIMIT_MODEL`
+and its siblings change the numbers.
 
 ## Run it
 
@@ -61,7 +92,12 @@ sudo cp deploy/gift-exit.service /etc/systemd/system/
 sudo systemctl enable --now gift-exit
 ```
 
-Grant the Pinecone connector to the Sprite's name in the Fly.io dashboard. For the model, grant the connector and set
-`GIFT_EXIT_MODEL` in the unit to the model's name.
+Grant the Pinecone connector to the Sprite's name in the Fly.io dashboard. For the model, grant the Gemini connector the same
+way, then name the model and restart. The agent finds the connection's ID by itself:
+
+```sh
+echo GIFT_EXIT_MODEL=the-model-name >> /home/sprite/gift-exit/var/settings.env
+sudo systemctl restart gift-exit
+```
 
 The tests for the model, Deepgram and Box use hand-written fixtures in `tests/fixtures`; their names say so.

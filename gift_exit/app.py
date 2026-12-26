@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import config, page, seed, view
 from .agent import Agent, Refused
 from .gateway import GatewayError
+from .limits import LimitReached
 from .records import stamp
 
 AGENT = None
@@ -21,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 60
 
     def reply(self, status, body, kind="text/html; charset=utf-8", **headers):
-        body = body.encode()
+        body = body if isinstance(body, bytes) else body.encode()
         self.send_response(status)
         for name, value in {"Content-Type": kind, "Content-Length": len(body), "X-Content-Type-Options": "nosniff",
                             "Content-Security-Policy": "default-src 'self'; script-src 'none'; frame-ancestors 'none'",
@@ -42,9 +43,12 @@ class Handler(BaseHTTPRequestHandler):
         asked = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         if url.path == "/health":
             return self.reply(200, '{"ok":true}', "application/json")
-        with WRITING:
-            if AGENT.waker.run_due():
-                AGENT.waker.sync()
+        if WRITING.acquire(blocking=False):  # a page doesn't wait for someone else's request to finish
+            try:
+                if AGENT.waker.run_due():
+                    AGENT.waker.sync()
+            finally:
+                WRITING.release()
         said = asked.get("said", "")[:400]
         if url.path == "/":
             return self.reply(200, page.home(view.state(AGENT), said))
@@ -60,6 +64,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, page.ask(question, AGENT.ask_stores(question)))
             except GatewayError:
                 return self.reply(502, page.ask(question, problem="The search did not answer. Try once more in a minute."))
+        if url.path == "/evidence.txt":
+            lines = ["\t".join((str(s["gift"]), s["store"], s["sha256"], s["fetched"], s["url"], s["sentence"])) for s in view.sentences(AGENT)]
+            return self.reply(200, "\n".join(lines) + "\n", "text/plain; charset=utf-8")
+        found = re.fullmatch(r"/evidence/([0-9a-f]{64})(\.txt|\.bytes)?", url.path)
+        if found:
+            return self.evidence(*found.groups(), asked.get("q", "")[:2000])
         found = re.fullmatch(r"/gift/(\d{1,9})", url.path)
         if found:
             state = view.state(AGENT, full=True)
@@ -67,6 +77,18 @@ class Handler(BaseHTTPRequestHandler):
             if row:
                 return self.reply(200, page.gift(row, state, said))
         self.reply(404, page.problem("Not here", "There is nothing at this address."))
+
+    def evidence(self, digest, form, quoted):
+        """The page as the agent read it, or the bytes that arrived."""
+        saved, times = AGENT.library.read(digest)
+        if not saved:
+            return self.reply(404, page.problem("Not here", "These bytes are no longer kept, or never were."))
+        if form == ".txt":
+            return self.reply(200, saved.text(), "text/plain; charset=utf-8")
+        if form == ".bytes":
+            return self.reply(200, AGENT.library.bytes(digest), "application/octet-stream",
+                              Content_Disposition=f'attachment; filename="{digest}.html"')
+        self.reply(200, page.evidence(saved, times, quoted, saved.place(quoted) if quoted else None))
 
     def fields(self):
         """Form fields as text; an uploaded file as (name, type, bytes)."""
@@ -103,6 +125,8 @@ class Handler(BaseHTTPRequestHandler):
                 back, said = self.act(path, fields, found) or (back, "")
         except Refused as no:
             return self.go(back, str(no))
+        except LimitReached as full:
+            return self.go(back, str(full))
         except GatewayError:
             return self.go(back, "A connected service did not answer. Try once more in a minute.")
         except Exception as error:
@@ -124,7 +148,12 @@ class Handler(BaseHTTPRequestHandler):
             memo = upload("memo")
             if not memo or not memo[1].startswith("audio/"):
                 raise Refused("That isn't a sound file.")
-            return self.added(AGENT.read_note(AGENT.hear(memo[2], memo[1])[:4000]))
+            return self.added(AGENT.read_note(AGENT.hear(memo[2], memo[1])[:4000], heard=True))
+        if path == "/photo":
+            photo = upload("photo")
+            if not photo:
+                raise Refused("There is no photo in that form.")
+            return self.added(AGENT.read_photo(photo[2], photo[1], photo[0], text("giver"), text("circles").split(","), text("note")[:160]))
         if path == "/gift":
             return self.added(AGENT.file({
                 "people": [{"name": text("giver"), "circles": text("circles").split(",")}],
@@ -169,12 +198,16 @@ class Handler(BaseHTTPRequestHandler):
         return (f"/gift/{ids[0]}", "") if len(ids) == 1 else ("/#gifts", "")
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def main():
     global AGENT
     AGENT = Agent()
     AGENT.waker.sync()
-    server = ThreadingHTTPServer(("0.0.0.0", config.PORT), Handler)
-    server.daemon_threads = True
+    server = Server(("0.0.0.0", config.PORT), Handler)
     server.serve_forever()
 
 

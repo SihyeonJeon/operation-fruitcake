@@ -1,10 +1,23 @@
 {
- "choices": [
+ "candidates": [
   {
-   "message": {
-    "role": "assistant",
-    "content": "{\"people\": [{\"name\": \"Uncle Ned\", \"why\": \"Likes waffles.\"}, {\"name\": \"Rosa\", \"why\": \"Bakes on Sundays.\"}, {\"name\": \"Nobody Known\", \"why\": \"Made up.\"}]}"
-   }
+   "content": {
+    "parts": [
+     {
+      "text": "{\"people\": [{\"name\": \"Uncle Ned\", \"why\": \"Likes waffles.\"}, {\"name\": \"Rosa\", \"why\": \"Bakes on Sundays.\"}, {\"name\": \"Nobody Known\", \"why\": \"Made up.\"}]}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
   }
- ]
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 412,
+  "candidatesTokenCount": 96,
+  "totalTokenCount": 508
+ },
+ "modelVersion": "fixture-model",
+ "responseId": "fixture"
 }

@@ -1,6 +1,7 @@
 """Plain HTML over the data in view.py. Nothing here decides anything, so a new look replaces
 this file and leaves the rest alone."""
 from html import escape as e
+from urllib.parse import urlencode
 
 from . import config, rules
 
@@ -26,14 +27,60 @@ def options(people, blank=""):
 def cite(row):
     return (f'<blockquote cite="{e(row["url"])}"><p>{e(row["sentence"])}</p></blockquote>'
             f'<p><a href="{e(row["url"])}" rel="nofollow">The store\'s page</a>, read '
-            f'<time datetime="{e(row["fetched"])}">{e(row["fetched"])}</time></p>')
+            f'<time datetime="{e(row["fetched"])}">{e(row["fetched"])}</time>. '
+            f'<a href="{e(proof(row))}">See the sentence in the text the agent read</a></p>')
+
+
+def proof(row):
+    return f'/evidence/{row["sha256"]}?{urlencode({"q": row["sentence"]})}#sentence'
+
+
+def evidence(page, times, quoted, place):
+    """The text the agent read from a store's page, with one sentence marked where it stands."""
+    marked = set(place["blocks"]) if place else set()
+    text = []
+    for i, block in enumerate(page.blocks):
+        if i in marked:
+            before, _, after = block.text.partition(place["sentence"])
+            first = ' id="sentence"' if i == place["blocks"][0] else ""
+            text.append(f'<p>{e(before)}<mark{first}>{e(place["sentence"])}</mark>{e(after)}</p>')
+        else:
+            text.append(f"<p>{e(block.text)}</p>")
+    here = f"/evidence/{page.sha256}"
+    if place:
+        found = [f'<h2>The sentence</h2><blockquote cite="{e(page.url)}"><p>{e(place["sentence"])}</p></blockquote>'
+                 f'<p><a href="#sentence">Go to it in the text below</a>. It stands there {_times(len(marked))}.</p>']
+        if len(place["pieces"]) > 1:
+            found.append("<p>The page's markup keeps these pieces apart. The agent joined them, in this order:</p><ol>"
+                         + "".join(f"<li>{e(p)}</li>" for p in place["pieces"]) + "</ol>")
+        if place["heading"]:
+            found.append(f'<p>The heading the agent read above it: {e(place["heading"])}</p>')
+        if place["data"]:
+            found.append("<p>The page carries this text as data inside a script, and a browser fills it in.</p>")
+    elif quoted:
+        found = [f'<p role="alert">This is not in the text of the page: <q>{e(quoted)}</q></p>']
+    else:
+        found = []
+    return shell(f"{page.store}: the text the agent read", f"""<h1>{e(page.store)}: the text the agent read</h1>
+<dl><dt>Page</dt><dd><a href="{e(page.url)}" rel="nofollow">{e(page.url)}</a></dd>
+<dt>Fetched</dt><dd>{", ".join(f'<time datetime="{e(t)}">{e(t)}</time>' for t in times)}</dd>
+<dt>SHA-256 of the bytes that arrived</dt><dd><code>{e(page.sha256)}</code></dd></dl>
+<p><a href="{here}.bytes">The bytes</a> | <a href="{here}.txt">The text on its own</a></p>
+{"".join(found)}
+<h2>All the text the agent read there</h2>
+<p>Tags are taken out, spaces and curly quotes are evened out, and a block that repeats word for word appears once.</p>
+{"".join(text)}""")
+
+
+def _times(n):
+    return "once" if n == 1 else f"{n} times"
 
 
 def home(s, message=""):
     rows = "".join(
         f'<tr><th scope="row"><a href="/gift/{g["id"]}">{e(g["item"])}</a></th><td>{e(g["giver"]["name"])}</td>'
         f'<td>{e(g["store"] or "store unknown")}</td><td>{e(_where(g))}</td>'
-        f'<td>{e(g["last_day"]["day"] if g["last_day"] else "")}</td></tr>' for g in s["gifts"])
+        f'<td>{_day_link(g)}</td></tr>' for g in s["gifts"])
     journal = "".join(f'<li><time datetime="{e(j["at"])}">{e(j["at"])}</time> {e(j["text"])}</li>' for j in s["journal"])
     off = [n for n, on in (("the model", s["connected"]["model"]), ("Deepgram", s["connected"]["deepgram"]),
                            ("Box", s["connected"]["box"]), ("Pinecone", s["connected"]["pinecone"])) if not on]
@@ -42,13 +89,20 @@ def home(s, message=""):
 <h1>Gifts you did not want</h1>
 {f'<p role="status">{e(message)}</p>' if message else ''}
 <p>Tell it who gave you what. It finds the way back to the store that leaves the giver out, or a person outside the giver's
-circles who would like the thing. The household on this page is invented.</p>
+circles who would like the thing.</p>
+<p>The household on this page is invented. Anyone can write to it, and anyone can <a href="#reset">put it back as it was</a>.
+Used today: {e(", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for x in s["limits"].values()))}.</p>
 <section id="due"><h2>What woke it</h2>{f'<ul>{journal}</ul>' if journal else '<p>Nothing has come due.</p>'}</section>
 <section id="gifts"><h2>Gifts</h2><table><thead><tr><th scope="col">Gift</th><th scope="col">From</th><th scope="col">Store</th>
 <th scope="col">Where it stands</th><th scope="col">Last day</th></tr></thead><tbody>{rows}</tbody></table></section>
 <section id="add"><h2>Add a gift</h2>
 {form('/note', '<p><label for="note">In your own words</label><br><textarea id="note" name="note" rows="3" cols="60" maxlength="2000" required placeholder="Aunt Carol gave me a waffle maker from Target and Dave from work gave me a candle"></textarea></p>', 'Read the note')}
 {form('/memo', '<p><label for="memo">Or a voice memo</label> <input id="memo" type="file" name="memo" accept="audio/*" required></p>', 'Listen to it', ' enctype="multipart/form-data"')}
+<h3>Or a photo</h3>
+{form('/photo', """<p><label>The present or its gift receipt <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" required></label></p>
+<p><label>From <input name="giver" required maxlength="60"></label></p>
+<p><label>You know them through <input name="circles" required maxlength="120" placeholder="family, work"></label></p>
+<p><label>Anything to add <input name="note" maxlength="160"></label></p>""", 'Read the photo', ' enctype="multipart/form-data"')}
 <h3>Or fact by fact</h3>
 {form('/gift', f'''<p><label>Gift <input name="item" required maxlength="160"></label></p>
 <p><label>From <input name="giver" required maxlength="60"></label></p>
@@ -59,6 +113,10 @@ circles who would like the thing. The household on this page is invented.</p>
 <p><label>What you thought of it <input name="said" maxlength="160"></label></p>''', 'Add it')}</section>
 <section id="reset"><h2>Start over</h2>{form('/reset', '<p>Puts the invented household back as it was.</p>', 'Put it back')}</section>
 {f'<footer><p>Not connected yet: {e(", ".join(off))}.</p></footer>' if off else ''}""")
+
+
+def _day_link(g):
+    return f'<a href="/gift/{g["id"]}#last-day">{e(g["last_day"]["day"])}</a>' if g["last_day"] else ""
 
 
 def _where(g):
@@ -92,8 +150,15 @@ def way_back(b, g):
             out.append(f"<dt>{e(label)}</dt>")
             for c in (c for c in b["claims"] if c["topic"] == topic):
                 said = f'<p>{e(c["statement"])}</p>' if c["statement"] else ""
-                out.append(f"<dd>{said}{cite(c) if c['sentence'] else ''}</dd>")
+                doubt = f'<p>It can\'t be told from the sentence whether this covers the gift. {e(c["why"])}</p>' if c["covers"] == "unsure" else ""
+                out.append(f"<dd>{said}{cite(c) if c['sentence'] else ''}{doubt}</dd>")
+            if topic == "last_day" and b["other_goods"]:
+                why = " ".join(dict.fromkeys(b["other_goods"]))
+                n = len(b["other_goods"])
+                out.append(f'<dd><p>{n} more {"sentence gives a day" if n == 1 else "sentences give days"} for other goods. {e(why)}</p></dd>')
         out.append(f'</dl><p><small>Sentences picked by {e(b["reader"])}, then found again word for word in the page.</small></p>')
+        if b["limited"]:
+            out.append(f'<p>{e(b["limited"])} Until then word patterns pick the sentences.</p>')
     else:
         why = "".join(f'<li><a href="{e(u["url"])}" rel="nofollow">{e(u["url"])}</a>: {e(u["why"])}</li>' for u in b["unread"])
         out.append(f"<p>This Sprite could not read the store's page.</p><ul>{why}</ul>")
@@ -120,13 +185,13 @@ def gift(g, s, message=""):
     last = ""
     if g["last_day"]:
         found = (b or {}).get("last_day") or {}
-        last = f'<p>Last day: <time datetime="{e(g["last_day"]["day"])}">{e(g["last_day"]["day"])}</time>'
-        if g["last_day"]["from"] == "store" and found:
-            last += f', the earliest the page gives. It is {e(found["how"])}</p><blockquote><p>{e(found["sentence"])}</p></blockquote>'
+        last = f'<p id="last-day">Last day: <time datetime="{e(g["last_day"]["day"])}">{e(g["last_day"]["day"])}</time>'
+        if g["last_day"]["from"] == "store" and found.get("sha256"):
+            last += f'. It is {e(found["how"])}. {e(found["why"])}</p>{cite(found)}'
         else:
             last += ", as you told it.</p>"
     out = [f'<h1>{e(g["item"])}</h1>', f'<p role="status">{e(message)}</p>' if message else "",
-           f'<p>From {e(g["giver"]["name"])}, received {e(g["received"])}, {e(g["store"] or "store unknown")}. Saw it opened: {e(seen)}.</p>',
+           f'<p>From {e(g["giver"]["name"])}, received {e(g["received"])}{", bought " + e(g["bought"]) if g["bought"] else ""}, {e(g["store"] or "store unknown")}. Saw it opened: {e(seen)}.</p>',
            f'<p>You said: <q>{e(g["said"])}</q></p>' if g["said"] else "",
            f"<p>Where it stands: {e(_where(g))}.</p>", last,
            f'<p>It will wake on {e(g["wake"]["at"])} for this.</p>' if g["wake"] else "",

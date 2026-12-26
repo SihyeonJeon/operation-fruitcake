@@ -8,7 +8,7 @@ import html
 import json
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 
 from . import config
@@ -29,9 +29,21 @@ def even(text):
 
 
 @dataclass(frozen=True)
+class Block:
+    """One run of text on the page. `pieces` are the parts the markup kept apart, in order: a
+    bold label and the words after its line break become one block here. `data` marks text that
+    sat as JSON inside a script."""
+    text: str
+    heading: str
+    pieces: tuple = field(default=(), compare=False)
+    data: bool = field(default=False, compare=False)
+
+
+@dataclass(frozen=True)
 class Sentence:
     text: str
     heading: str
+    before: str = field(default="", compare=False)  # the sentence ahead of it in the same block
 
 
 class _Blocks(HTMLParser):
@@ -42,13 +54,12 @@ class _Blocks(HTMLParser):
 
     def flush(self):
         text = even("".join(self.buf))
+        pieces = tuple(p for p in map(even, self.buf) if p)
         self.buf = []
         if text:
             if self.in_heading:
                 self.heading = text
-                self.blocks.append((text, ""))
-            else:
-                self.blocks.append((text, self.heading))
+            self.blocks.append(Block(text, "" if self.in_heading else self.heading, pieces))
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "noscript", "svg"):
@@ -107,8 +118,9 @@ def _string(text, heading, depth):
     if depth < 3 and re.search(r'"\s*:\s*["{\[]', text):
         return _from_json(text, depth + 1)
     if re.search(r"</?[a-z]", text):
-        return [(t, h or heading) for t, h in _blocks(text, 3)]
-    return [(even(text), heading)]
+        return [replace(b, heading=b.heading or heading, data=True) for b in _blocks(text, 3)]
+    text = even(text)
+    return [Block(text, heading, (text,), True)]
 
 
 def _walk(node, heading, depth):
@@ -132,10 +144,17 @@ def _walk(node, heading, depth):
 class Page:
     def __init__(self, store, url, fetched, body):
         self.store, self.url, self.fetched = store, url, fetched
+        self.sha256 = hashlib.sha256(body).hexdigest()
         self.blocks = list(dict.fromkeys(_blocks(body.decode("utf-8", "replace"))))
-        self.sentences = list(dict.fromkeys(
-            Sentence(part.strip(), heading) for text, heading in self.blocks for part in SENTENCE_END.split(text)
-            if len(part.strip()) > 1))
+        found = []
+        for block in self.blocks:
+            before = ""
+            for part in SENTENCE_END.split(block.text):
+                part = part.strip()
+                if len(part) > 1:
+                    found.append(Sentence(part, block.heading, before))
+                    before = part
+        self.sentences = list(dict.fromkeys(found))
 
     def find(self, quoted):
         """The page's full sentence holding `quoted`, or None. A part of a sentence comes back
@@ -147,7 +166,7 @@ class Page:
         for sentence in self.sentences:
             if edge.search(sentence.text):
                 return sentence.text
-        for text, _ in self.blocks:  # a quotation that runs over several sentences
+        for text in (b.text for b in self.blocks):  # a quotation that runs over several sentences
             hit = edge.search(text)
             if hit:
                 parts, at, kept = SENTENCE_END.split(text), 0, []
@@ -158,6 +177,28 @@ class Page:
                         kept.append(part.strip())
                 return " ".join(kept)
         return None
+
+    def place(self, quoted):
+        """Where a quotation stands: the page's sentence, the blocks that hold it and the pieces
+        of markup it was put together from. None when the page doesn't have it."""
+        sentence = self.find(quoted)
+        holding = [i for i, b in enumerate(self.blocks) if sentence and sentence in b.text]
+        if not holding:
+            return None
+        block = self.blocks[holding[0]]
+        start, at, pieces = block.text.index(sentence), 0, []
+        for piece in block.pieces:
+            here = block.text.find(piece, at)
+            if here < 0:
+                continue
+            at = here + len(piece)
+            cut = piece[max(0, start - here):max(0, start + len(sentence) - here)].strip()
+            if cut and re.search(r"\w", cut):
+                pieces.append(cut)
+        return {"sentence": sentence, "blocks": holding, "heading": block.heading, "pieces": pieces, "data": block.data}
+
+    def text(self):
+        return "\n".join(b.text for b in self.blocks) + "\n"
 
 
 def fetch(url, run=subprocess.run):
@@ -195,6 +236,9 @@ class Library:
             with self.records.write() as db:
                 db.execute("insert or replace into pages(url,store,fetched,status,sha256,error)"
                            " values(:url,:store,:fetched,:status,:sha256,:error)", row)
+                if digest:
+                    db.execute("insert or ignore into fetches(sha256,fetched,url,store) values(:sha256,:fetched,:url,:store)", row)
+            self.prune()
         return self.load(row)
 
     def load(self, row):
@@ -207,6 +251,27 @@ class Library:
                 return None
             self.cache[name] = Page(row["store"], row["url"], row["fetched"], body)
         return self.cache[name]
+
+    def read(self, digest):
+        """A page by the hash of its bytes, with every time those bytes were fetched."""
+        rows = self.records.rows("select * from fetches where sha256=? order by fetched desc", digest)
+        try:
+            return (self.load(rows[0]), [r["fetched"] for r in rows]) if rows else (None, [])
+        except FileNotFoundError:
+            return None, []
+
+    def bytes(self, digest):
+        return (self.folder / f"{digest}.html").read_bytes()
+
+    def prune(self):
+        """Drops saved bytes that no page row and no sentence on show refers to."""
+        keep = {r["sha256"] for r in self.records.rows("select sha256 from pages")} | self.records.shown_pages()
+        for (digest,) in {(r["sha256"],) for r in self.records.rows("select sha256 from fetches")}:
+            if digest not in keep:
+                (self.folder / f"{digest}.html").unlink(missing_ok=True)
+                with self.records.write() as db:
+                    db.execute("delete from fetches where sha256=?", (digest,))
+        self.cache = {name: page for name, page in self.cache.items() if name[0] in keep}
 
     def saved(self, url):
         return self.load(self.records.one("select * from pages where url=?", url))
