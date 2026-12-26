@@ -18,7 +18,7 @@ class Automations:
         self.run = run
 
     def _call(self, *words):
-        got = self.run(["sprite-env", "automation", *words], capture_output=True, text=True, timeout=30)
+        got = self.run([config.SPRITE_ENV, "automation", *words], capture_output=True, text=True, timeout=30)
         if got.returncode:
             raise RuntimeError(f"sprite-env automation {words[0]}: {(got.stderr or got.stdout).strip()[:300]}")
         return json.loads(got.stdout) if got.stdout.strip() else {}

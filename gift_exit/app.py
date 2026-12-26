@@ -42,7 +42,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/health":
             return self.reply(200, '{"ok":true}', "application/json")
         with WRITING:
-            AGENT.waker.run_due()
+            if AGENT.waker.run_due():
+                AGENT.waker.sync()
         said = asked.get("said", "")[:400]
         if url.path == "/":
             return self.reply(200, page.home(view.state(AGENT), said))
@@ -134,19 +135,19 @@ class Handler(BaseHTTPRequestHandler):
         if not found:
             raise Refused("There is nothing at this address.")
         id, action = int(found.group(1)), found.group(2)
-        here = f"/gift/{id}"
+        here, problem = f"/gift/{id}", ""
         if action == "work":
-            AGENT.work_out(id)
+            problem = AGENT.work_out(id)
         elif action == "day":
-            AGENT.set_last_day(id, text("day"))
+            problem = AGENT.set_last_day(id, text("day"))
         elif action == "decide":
             if text("state") not in ("returned", "kept"):
                 raise Refused("That isn't one of the choices.")
-            AGENT.decide(id, text("state"))
+            problem = AGENT.decide(id, text("state"))
         elif action == "plan":
-            AGENT.plan(id, number("person"), text("day"))
+            problem = AGENT.plan(id, number("person"), text("day"))
         elif action == "give":
-            AGENT.give(id, number("person"), already=text("already") == "1")
+            problem = AGENT.give(id, number("person"), already=text("already") == "1")
         elif action == "thanks":
             AGENT.thank(id, text("said"))
         elif action == "file":
@@ -155,18 +156,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused("That isn't a photo or a PDF.")
             AGENT.keep_file(id, "photo" if file[1].startswith("image/") else "paperwork", file[0], file[2], file[1])
             return here, "Kept with the gift."
-        return here, ""
+        return here, f"Saved, but the wake-up could not be scheduled: {problem}" if problem else ""
 
     @staticmethod
     def added(ids):
         for id in ids:
-            AGENT.work_out(id)
+            problem = AGENT.work_out(id)
         return (f"/gift/{ids[0]}", "") if len(ids) == 1 else ("/#gifts", "")
 
 
 def main():
     global AGENT
     AGENT = Agent()
+    AGENT.waker.sync()
     server = ThreadingHTTPServer(("0.0.0.0", config.PORT), Handler)
     server.daemon_threads = True
     server.serve_forever()

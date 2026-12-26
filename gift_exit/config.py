@@ -18,6 +18,7 @@ MODEL_NAME = os.environ.get("GIFT_EXIT_MODEL", "")
 
 WAKE_DAYS_BEFORE = 7
 WAKE_TIME_UTC = "14:00"  # 9 am in New York
+SPRITE_ENV = "/.sprite/bin/sprite-env"  # a systemd unit does not get this on its PATH
 MAX_AUTOMATIONS = 9  # a Sprite allows 10; one is left for the owner
 
 # The public page takes writes from strangers, so everything they can add is capped.
