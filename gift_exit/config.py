@@ -1,0 +1,27 @@
+"""Settings. The display name lives here and nowhere else."""
+import os
+from pathlib import Path
+
+PRODUCT_NAME = "gift-exit"
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("GIFT_EXIT_DATA", ROOT / "var"))
+PORT = int(os.environ.get("PORT", "8080"))
+
+# Stores answer this name. It says what the client is.
+USER_AGENT = "gift-exit/0.1"
+PAGE_MAX_AGE_HOURS = 24
+
+GATEWAY = os.environ.get("GIFT_EXIT_GATEWAY", "http://sprite.internal/v1/gateway")
+PINECONE_INDEX = "gift-exit"
+MODEL_NAME = os.environ.get("GIFT_EXIT_MODEL", "")
+
+WAKE_DAYS_BEFORE = 7
+WAKE_TIME_UTC = "14:00"  # 9 am in New York
+MAX_AUTOMATIONS = 9  # a Sprite allows 10; one is left for the owner
+
+# The public page takes writes from strangers, so everything they can add is capped.
+MAX_GIFTS = 60
+MAX_PEOPLE = 120
+MAX_UPLOAD = 8 * 1024 * 1024
+MAX_FILES = 60

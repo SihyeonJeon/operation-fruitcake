@@ -1,0 +1,14 @@
+[Unit]
+Description=gift-exit
+After=network.target
+
+[Service]
+User=sprite
+WorkingDirectory=/home/sprite/gift-exit
+Environment=HOME=/home/sprite PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m gift_exit.app
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

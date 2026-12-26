@@ -1,0 +1,176 @@
+"""The service: plain pages, the actions behind their buttons, and the state as JSON."""
+import json
+import re
+import threading
+import urllib.parse
+from email.parser import BytesParser
+from email.policy import HTTP
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import config, page, seed, view
+from .agent import Agent, Refused
+from .gateway import GatewayError
+
+AGENT = None
+WRITING = threading.Lock()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "gift-exit"
+    timeout = 60
+
+    def reply(self, status, body, kind="text/html; charset=utf-8", **headers):
+        body = body.encode()
+        self.send_response(status)
+        for name, value in {"Content-Type": kind, "Content-Length": len(body), "X-Content-Type-Options": "nosniff",
+                            "Content-Security-Policy": "default-src 'self'; script-src 'none'; frame-ancestors 'none'",
+                            "Cache-Control": "no-store", **headers}.items():
+            self.send_header(name.replace("_", "-"), str(value))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def log_message(self, form, *args):
+        pass
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        asked = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        if url.path == "/health":
+            return self.reply(200, '{"ok":true}', "application/json")
+        with WRITING:
+            AGENT.waker.run_due()
+        said = asked.get("said", "")[:400]
+        if url.path == "/":
+            return self.reply(200, page.home(view.state(AGENT), said))
+        if url.path == "/state.json":
+            return self.reply(200, json.dumps(view.state(AGENT, full=True), ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+        if url.path == "/people":
+            return self.reply(200, page.people(view.state(AGENT)))
+        if url.path == "/ask":
+            question = asked.get("q", "").strip()[:200]
+            if not question:
+                return self.reply(200, page.ask())
+            try:
+                return self.reply(200, page.ask(question, AGENT.ask_stores(question)))
+            except GatewayError:
+                return self.reply(502, page.ask(question, problem="The search did not answer. Try once more in a minute."))
+        found = re.fullmatch(r"/gift/(\d{1,9})", url.path)
+        if found:
+            state = view.state(AGENT, full=True)
+            row = next((g for g in state["gifts"] if g["id"] == int(found.group(1))), None)
+            if row:
+                return self.reply(200, page.gift(row, state, said))
+        self.reply(404, page.problem("Not here", "There is nothing at this address."))
+
+    def fields(self):
+        """Form fields as text; an uploaded file as (name, type, bytes)."""
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            size = -1
+        kind = self.headers.get("Content-Type", "")
+        limit = config.MAX_UPLOAD if kind.startswith("multipart/form-data") else 20_000
+        if not 0 <= size <= limit:
+            self.close_connection = True
+            raise Refused(f"That is too large; the limit is {limit // 1000} KB.")
+        body = self.rfile.read(size)
+        if not kind.startswith("multipart/form-data"):
+            return {k: v[0].strip() for k, v in urllib.parse.parse_qs(body.decode("utf-8", "replace")).items()}
+        message = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + kind.encode() + b"\r\n\r\n" + body)
+        out = {}
+        for part in message.iter_parts() if message.is_multipart() else []:
+            name, file = part.get_param("name", header="content-disposition"), part.get_filename()
+            data = part.get_payload(decode=True) or b""
+            out[name] = (file, part.get_content_type(), data) if file is not None else data.decode("utf-8", "replace").strip()
+        return out
+
+    def do_POST(self):
+        origin = self.headers.get("Origin")
+        if origin and origin != "null" and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
+            return self.reply(403, page.problem("No", "This form came from another site."))
+        path = urllib.parse.urlsplit(self.path).path
+        found = re.fullmatch(r"/gift/(\d{1,9})/(work|day|decide|plan|give|thanks|file)", path)
+        back = f"/gift/{found.group(1)}" if found else "/"
+        try:
+            fields = self.fields()
+            with WRITING:
+                back, said = self.act(path, fields, found) or (back, "")
+        except Refused as no:
+            return self.go(back, str(no))
+        except GatewayError:
+            return self.go(back, "A connected service did not answer. Try once more in a minute.")
+        self.go(back, said)
+
+    def go(self, back, said):
+        self.reply(303, "", Location=(back.partition("#")[0] if said else back) + ("?" + urllib.parse.urlencode({"said": said}) if said else ""))
+
+    def act(self, path, f, found):
+        """Runs one action; returns (where to go next, what to say there)."""
+        text = lambda name: f.get(name) if isinstance(f.get(name), str) else ""
+        number = lambda name: int(text(name)) if text(name).isascii() and text(name).isdigit() else 0
+        upload = lambda name: f[name] if isinstance(f.get(name), tuple) and f[name][2] else None
+        if path == "/note":
+            return self.added(AGENT.read_note(text("note")[:2000]))
+        if path == "/memo":
+            memo = upload("memo")
+            if not memo or not memo[1].startswith("audio/"):
+                raise Refused("That isn't a sound file.")
+            return self.added(AGENT.read_note(AGENT.hear(memo[2], memo[1])[:4000]))
+        if path == "/gift":
+            return self.added(AGENT.file({
+                "people": [{"name": text("giver"), "circles": text("circles").split(",")}],
+                "gifts": [{"item": text("item"), "giver": text("giver"), "store": text("store"), "received": text("received"),
+                           "present": text("present").split(","), "said": text("said")}]}))
+        if path == "/person":
+            AGENT.add_person(text("name"), text("circles").split(","), text("likes"), text("occasion"), text("date"))
+            return "/people", ""
+        if path == "/reset":
+            seed.plant(AGENT)
+            return "/", "The invented household is back as it was."
+        if not found:
+            raise Refused("There is nothing at this address.")
+        id, action = int(found.group(1)), found.group(2)
+        here = f"/gift/{id}"
+        if action == "work":
+            AGENT.work_out(id)
+        elif action == "day":
+            AGENT.set_last_day(id, text("day"))
+        elif action == "decide":
+            if text("state") not in ("returned", "kept"):
+                raise Refused("That isn't one of the choices.")
+            AGENT.decide(id, text("state"))
+        elif action == "plan":
+            AGENT.plan(id, number("person"), text("day"))
+        elif action == "give":
+            AGENT.give(id, number("person"), already=text("already") == "1")
+        elif action == "thanks":
+            AGENT.thank(id, text("said"))
+        elif action == "file":
+            file = upload("file")
+            if not file or not re.match(r"image/|application/pdf$", file[1]):
+                raise Refused("That isn't a photo or a PDF.")
+            AGENT.keep_file(id, "photo" if file[1].startswith("image/") else "paperwork", file[0], file[2], file[1])
+            return here, "Kept with the gift."
+        return here, ""
+
+    @staticmethod
+    def added(ids):
+        for id in ids:
+            AGENT.work_out(id)
+        return (f"/gift/{ids[0]}", "") if len(ids) == 1 else ("/#gifts", "")
+
+
+def main():
+    global AGENT
+    AGENT = Agent()
+    server = ThreadingHTTPServer(("0.0.0.0", config.PORT), Handler)
+    server.daemon_threads = True
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

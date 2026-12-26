@@ -1,0 +1,17 @@
+{
+ "metadata": {
+  "duration": 4.2
+ },
+ "results": {
+  "channels": [
+   {
+    "alternatives": [
+     {
+      "transcript": "Aunt Carol gave me a waffle maker from Target and Dave from work gave me a candle.",
+      "confidence": 0.99
+     }
+    ]
+   }
+  ]
+ }
+}

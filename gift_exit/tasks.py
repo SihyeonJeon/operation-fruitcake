@@ -1,0 +1,35 @@
+"""What the model is asked. Each task gets the owner's material and says what it is for."""
+
+READ_NOTE = """The owner of a gift ledger has just told you about presents they received. Read the note and \
+return what it says so the ledger can be filled in.
+
+Return JSON: {"gifts": [{"item", "giver", "store", "received", "present", "said"}], \
+"people": [{"name", "circles", "likes", "occasions"}]}.
+
+"giver" and "present" (who was there when it was opened) use the names in "people". "circles" are the groups the \
+owner knows someone through, such as family or work; a later check uses them to keep a gift away from anyone who \
+might mention it to the giver. "occasions" are {"name", "date"} with the date as YYYY-MM-DD. "said" is what the \
+owner said about the gift. Leave out what the note leaves out. "known" lists people already in the ledger; when \
+the note means one of them, use that name. "today" dates words such as yesterday."""
+
+READ_STORE = """Someone wants to return a present without the person who gave it finding out. You have the text of \
+the store's own return pages. Tell them what those pages say on four topics: "money" (who is refunded and in what \
+form), "told" (whether the purchaser is told), "proof" (what the recipient needs to bring), "last_day" (the last \
+day to return this item).
+
+Return JSON: {"claims": [{"topic", "statement", "sentence"}]}. "statement" is your plain reading for this item. \
+"sentence" is the page's sentence it rests on, copied exactly; it is looked up in the page and shown next to your \
+statement. Where the pages are silent on a topic, return nothing for it."""
+
+PROPOSE = """Someone has a present they don't want and would like it to reach a person who would enjoy it. Suggest \
+who, best first, from the people in their ledger, going by what each one likes and which occasion is coming up.
+
+Return JSON: {"people": [{"name", "why", "occasion", "date"}]}, using the names as given. Someone else checks \
+each suggestion against who gave the present and who saw it opened."""
+
+THANK = """Write a thank-you note for a present the writer is not going to keep. The person who gave it will read \
+it, so it thanks them for what is true: the thought, the time, something the writer did say they liked. It leaves \
+the giver with no false belief that the present is in use, and it doesn't mention returning it or passing it on. A few \
+sentences in the writer's own way of speaking, judging by what they said.
+
+Return JSON: {"note": "..."}."""

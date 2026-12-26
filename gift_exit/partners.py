@@ -1,0 +1,174 @@
+"""The outside services, each behind a small interface that calls the gateway."""
+import hashlib
+import json
+import re
+import time
+import uuid
+
+from . import config
+from .gateway import Gateway, GatewayError, NotConnected
+
+
+class Memory:
+    """Pinecone. Stores' sentences and people's likes, searched in the owner's words. The index
+    embeds the text itself. People go in as an ID and what they like, without their names."""
+
+    def __init__(self, gateway=None, index=config.PINECONE_INDEX):
+        self.gateway, self.index = gateway or Gateway(), index
+        self.ready = False
+
+    def _call(self, method, path, body=None, **kw):
+        return self.gateway.call("pinecone", method, path, body, headers={"x-pinecone-api-version": "2025-10"}, **kw)
+
+    def prepare(self):
+        if self.ready:
+            return
+        names = [i["name"] for i in self._call("GET", "indexes").get("indexes", [])]
+        if self.index not in names:
+            self._call("POST", "indexes/create-for-model", {
+                "name": self.index, "cloud": "aws", "region": "us-east-1",
+                "embed": {"model": "llama-text-embed-v2", "field_map": {"text": "chunk_text"}}})
+            for _ in range(30):
+                if self._call("GET", f"indexes/{self.index}").get("status", {}).get("ready"):
+                    break
+                time.sleep(1)
+        self.ready = True
+
+    def put(self, space, records):
+        self.prepare()
+        for start in range(0, len(records), 90):
+            lines = "\n".join(json.dumps(r) for r in records[start:start + 90]).encode()
+            self._call("POST", f"indexes/{self.index}/records/namespaces/{space}/upsert", lines,
+                       content_type="application/x-ndjson")
+
+    def search(self, space, words, top=5, where=None):
+        self.prepare()
+        query = {"inputs": {"text": words}, "top_k": top}
+        if where:
+            query["filter"] = where
+        hits = self._call("POST", f"indexes/{self.index}/records/namespaces/{space}/search",
+                          {"query": query})["result"]["hits"]
+        return [{"id": h["_id"], "score": round(h["_score"], 4), **h["fields"]} for h in hits]
+
+    def forget(self, space):
+        """Empties a namespace. An empty one answers 404, which is the same outcome."""
+        self.prepare()
+        try:
+            self._call("POST", f"indexes/{self.index}/vectors/delete", {"deleteAll": True, "namespace": space})
+        except NotConnected:
+            raise
+        except GatewayError as error:
+            if "404" not in str(error):
+                raise
+
+
+def sentence_id(store, text):
+    return hashlib.sha256(f"{store}\n{text}".encode()).hexdigest()[:32]
+
+
+class Model:
+    """One call: a task and the material in, one JSON object out."""
+
+    ROUTES = ("openrouter", "gemini")
+
+    def __init__(self, gateway=None, name=None):
+        self.gateway = gateway or Gateway()
+        self.name = config.MODEL_NAME if name is None else name
+
+    def route(self):
+        granted = self.gateway.connections()
+        return next((r for r in self.ROUTES if r in granted), None)
+
+    def ready(self):
+        return bool(self.route() and self.name)
+
+    def ask(self, task, material):
+        text = json.dumps(material, ensure_ascii=False)
+        route = self.route()
+        if route == "openrouter":
+            answer = self.gateway.call("openrouter", "POST", "api/v1/chat/completions", {
+                "model": self.name, "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": task}, {"role": "user", "content": text}]})
+            out = answer["choices"][0]["message"]["content"]
+        elif route == "gemini":
+            answer = self.gateway.call("gemini", "POST", f"v1beta/models/{self.name}:generateContent", {
+                "systemInstruction": {"parts": [{"text": task}]},
+                "contents": [{"role": "user", "parts": [{"text": text}]}],
+                "generationConfig": {"responseMimeType": "application/json"}})
+            out = "".join(p.get("text", "") for p in answer["candidates"][0]["content"]["parts"])
+        else:
+            raise NotConnected("No model connector is granted to this Sprite.")
+        found = json.loads(re.sub(r"^```(?:json)?|```$", "", out.strip()))
+        if not isinstance(found, dict):
+            raise GatewayError("The model's answer was not an object.")
+        return found
+
+
+class Ears:
+    """Deepgram, prerecorded speech to text."""
+
+    def __init__(self, gateway=None):
+        self.gateway = gateway or Gateway()
+
+    def ready(self):
+        return "deepgram" in self.gateway.connections()
+
+    def hear(self, audio, content_type):
+        answer = self.gateway.call("deepgram", "POST", "v1/listen?model=nova-3&smart_format=true", audio,
+                                   content_type=content_type)
+        return answer["results"]["channels"][0]["alternatives"][0]["transcript"].strip()
+
+
+class DiskFiles:
+    """Photos and paperwork on the Sprite's disk."""
+
+    place = "disk"
+
+    def __init__(self):
+        self.folder = config.DATA / "files"
+
+    def put(self, name, body, content_type):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        ref = uuid.uuid4().hex
+        (self.folder / ref).write_bytes(body)
+        return ref
+
+    def get(self, ref):
+        if not re.fullmatch(r"[0-9a-f]{32}", ref):
+            raise ValueError("not a file reference")
+        return (self.folder / ref).read_bytes()
+
+    def clear(self):
+        if self.folder.exists():
+            for file in self.folder.iterdir():
+                file.unlink()
+
+
+class BoxFiles:
+    """The same two calls against Box, whose connector can't delete."""
+
+    place = "box"
+
+    def __init__(self, gateway=None, folder_id="0"):
+        self.gateway, self.folder_id = gateway or Gateway(), folder_id
+
+    def put(self, name, body, content_type):
+        edge = uuid.uuid4().hex
+        safe = re.sub(r"[^\w. -]", "_", name)[:80] or "file"
+        about = json.dumps({"name": f"{edge[:8]} {safe}", "parent": {"id": self.folder_id}})
+        form = (f'--{edge}\r\nContent-Disposition: form-data; name="attributes"\r\n\r\n{about}\r\n'
+                f'--{edge}\r\nContent-Disposition: form-data; name="file"; filename="{safe}"\r\n'
+                f"Content-Type: {content_type}\r\n\r\n").encode() + body + f"\r\n--{edge}--\r\n".encode()
+        answer = self.gateway.call("box", "POST", "upload/files/content", form,
+                                   content_type=f"multipart/form-data; boundary={edge}")
+        return answer["entries"][0]["id"]
+
+    def get(self, ref):
+        return self.gateway.call("box", "GET", f"2.0/files/{int(ref)}/content", raw=True)
+
+    def clear(self):
+        pass
+
+
+def files_for(gateway):
+    return BoxFiles(gateway) if "box" in gateway.connections() else DiskFiles()

@@ -1,0 +1,39 @@
+[
+ {
+  "store": "Amazon",
+  "url": "https://www.amazon.com/gp/help/customer/display.html?nodeId=GMTDJ6XPUMN7NWNB",
+  "captured": "2026-12-26T11:14:08Z",
+  "sentences": [
+   "If you're the gift recipient, we'll process your refund as an Amazon.com Gift Card after we receive your return.",
+   "Gift items valued at more than $2000 can only be refunded to the original payment method of the purchaser of the gift.",
+   "You can find your 17-digit order number on your packing slip or on the digital gift receipt we emailed you.",
+   "If you cannot locate the order ID or tracking number, the gift purchaser will need to contact us."
+  ]
+ },
+ {
+  "store": "Kohl's",
+  "url": "https://www.kohls.com/faq/article/893",
+  "captured": "2026-12-26T11:22:04Z",
+  "sentences": [
+   "Items can be exchanged with a gift receipt within the applicable return window.",
+   "If you don't have a gift receipt, you'll receive a Kohl's Merchandise Credit for the lowest discounted 13-week sale price."
+  ]
+ },
+ {
+  "store": "Nordstrom",
+  "url": "https://www.nordstrom.com/browse/services/return-policy",
+  "captured": "2026-12-26T11:24:24Z",
+  "sentences": [
+   "When returning an item with a gift receipt, the refund may be credited to either the original form of payment or a Nordstrom gift card."
+  ]
+ },
+ {
+  "store": "Sephora",
+  "url": "https://www.sephora.com/beauty/returns-exchanges",
+  "captured": "2026-12-26T11:23:43Z",
+  "sentences": [
+   "If you are returning a Sephora gift that you received by mail and do not want the refund to go to the purchaser, please visit your local Sephora store for assistance with an exchange or a merchandise credit.",
+   "Please bring any of the following: an original packing slip, Sephora.com Order or Shipping Confirmation email, or Gift Receipt email."
+  ]
+ }
+]

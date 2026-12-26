@@ -1,0 +1,99 @@
+{
+ "Walmart": [
+  "https://corporate.walmart.com/policies",
+  "https://corporate.walmart.com/askwalmart/what-is-walmarts-holiday-return-policy"
+ ],
+ "Target": [
+  "https://www.target.com/help/articles/returns-exchanges/returns",
+  "https://www.target.com/help/articles/holiday-help/holiday-help-faqs"
+ ],
+ "Apple": [
+  "https://www.apple.com/shop/help/returns_refund"
+ ],
+ "Ulta": [
+  "https://www.ulta.com/guestservices/all"
+ ],
+ "lululemon": [
+  "https://shop.lululemon.com/help/returns-and-refunds/return-gift"
+ ],
+ "Xbox": [
+  "https://www.microsoft.com/en-us/store/b/giftterms"
+ ],
+ "Best Buy": [
+  "https://www.bestbuy.com/site/help-topics/return-exchange-policy/pcmcat260800050014.c?id=pcmcat260800050014"
+ ],
+ "Macy's": [
+  "https://www.macys.com/customer-service/articles/what-to-expect-after-i-make-a-return",
+  "https://www.macys.com/customer-service/articles/what-is-macys-return-policy",
+  "https://www.macys.com/customer-service/articles/macys-holiday-2026-return-policy"
+ ],
+ "Nike": [
+  "https://www.nike.com/help/a/how-to-return",
+  "https://www.nike.com/help/a/returns-policy"
+ ],
+ "REI": [
+  "https://www.rei.com/help/returns"
+ ],
+ "H&M": [
+  "https://www2.hm.com/en_us/customer-service/returns.html"
+ ],
+ "Zara": [
+  "https://www.zara.com/us/en/help-center/GiftReceipt",
+  "https://www.zara.com/us/en/help-center/HowToReturn"
+ ],
+ "IKEA": [
+  "https://www.ikea.com/us/en/customer-service/returns-claims/return-policy/",
+  "https://www.ikea.com/us/en/customer-service/knowledge/articles/0e81f138-b2c0-4gc7-bge4-e955f984bc9e.html"
+ ],
+ "Costco": [
+  "https://customerservice.costco.com/app/answers/answer_view/a_id/1191"
+ ],
+ "Gap": [
+  "https://www.gap.com/customerService/info.do?cid=81264"
+ ],
+ "Old Navy": [
+  "https://oldnavy.gap.com/customerService/info.do?cid=82724"
+ ],
+ "Etsy": [
+  "https://help.etsy.com/hc/en-us/articles/360000572888"
+ ],
+ "Nintendo": [
+  "https://www.nintendo.com/us/refund-return-policy/nintendo-store/",
+  "https://www.nintendo.com/us/refund-return-policy/retail-locations/"
+ ],
+ "PlayStation": [
+  "https://direct.playstation.com/en-us/returns-refund-policy",
+  "https://www.playstation.com/en-us/support/store/ps-store-refund-request/"
+ ],
+ "Home Depot": [
+  "https://corporate.homedepot.com/news/products/easy-returns-give-gift-receipt"
+ ],
+ "eBay": [
+  "https://www.ebay.com/help/buying/returns-refunds/return-item-refund?id=4041"
+ ],
+ "Columbia": [
+  "https://www.columbia.com/order-returns/",
+  "https://help.columbia.com/s/article/Returns-COL-US"
+ ],
+ "Wayfair": [
+  "https://www.wayfair.com/help-and-contact"
+ ],
+ "Chewy": [
+  "https://www.chewy.com/customer-care/returns/return-policy"
+ ],
+ "Amazon": [
+  "https://www.amazon.com/gp/help/customer/display.html?nodeId=GMTDJ6XPUMN7NWNB"
+ ],
+ "Kohl's": [
+  "https://www.kohls.com/faq/article/893"
+ ],
+ "Nordstrom": [
+  "https://www.nordstrom.com/browse/services/return-policy"
+ ],
+ "Sephora": [
+  "https://www.sephora.com/beauty/returns-exchanges"
+ ],
+ "Lowe's": [
+  "https://www.lowes.com/l/help/returns-policy"
+ ]
+}

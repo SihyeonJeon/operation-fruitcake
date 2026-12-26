@@ -1,0 +1,69 @@
+{
+ "returns": [
+  {
+   "store": "Amazon",
+   "where": "r/amazonprime",
+   "date": "2025-12-01",
+   "points": 1,
+   "seen": "2026-12-26",
+   "url": "https://old.reddit.com/r/amazonprime/comments/1pb5wov/gift_return_viewable_by_gift_giver/",
+   "quote": "When I went to purchase the same item that I gave as a gift, I noticed that the top of the item showed I had returned this item on a particular day."
+  },
+  {
+   "store": "Amazon",
+   "where": "r/BabyBumps",
+   "date": "2026-11-23",
+   "points": 15,
+   "seen": "2026-12-26",
+   "url": "https://old.reddit.com/r/BabyBumps/comments/1y3nx7r/target_registry_alerts_gift_giver_if_items_are/",
+   "quote": "They don't notify you - the gift giver would only know if they look at their history."
+  },
+  {
+   "store": "Target",
+   "where": "r/BabyBumps",
+   "date": "2026-11-23",
+   "points": 451,
+   "seen": "2026-12-26",
+   "url": "https://old.reddit.com/r/BabyBumps/comments/1y3nx7r/target_registry_alerts_gift_giver_if_items_are/",
+   "quote": "We used the gift receipt to return it and looking at her Target account, it shows up in her order history as 'returned.'"
+  }
+ ],
+ "regifts": [
+  {
+   "about": "A registry number or gift receipt left in the box",
+   "where": "r/relationship_advice",
+   "date": "2021-12-15",
+   "points": 1,
+   "seen": "2026-12-26",
+   "url": "https://old.reddit.com/r/relationship_advice/comments/rh8rqo/regiftreturn/",
+   "quote": "Low and behold it was my friends name. I laughed and hung up the phone. Now I am not sure how to react."
+  },
+  {
+   "about": "A card, a name or a message inside",
+   "where": "r/PetPeeves",
+   "date": "2026-12-22",
+   "points": 6,
+   "seen": "2026-12-26",
+   "url": "https://old.reddit.com/r/PetPeeves/comments/1yr0qvu/regifting/",
+   "quote": "And I always check if there are personalised messages or tags or not, and I never give an item back to the person who gave it to me."
+  },
+  {
+   "about": "Store tags",
+   "where": "Etiquette School of America",
+   "date": "",
+   "points": null,
+   "seen": "2026-12-26",
+   "url": "https://etiquetteschoolofamerica.com/the-etiquette-of-re-gifting-you-dont-want-to-ignore/",
+   "quote": "Remove all the tags that identify the store, so the recipient can't try to return the item."
+  },
+  {
+   "about": "Old wrapping",
+   "where": "Emily Post Institute",
+   "date": "",
+   "points": null,
+   "seen": "2026-12-26",
+   "url": "https://emilypost.com/advice/the-etiquette-of-regifting",
+   "quote": "No matter what, you should always re-wrap your regift and make sure that you write an original card for this gift."
+  }
+ ]
+}

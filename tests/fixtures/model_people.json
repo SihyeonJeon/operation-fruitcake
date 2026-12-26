@@ -1,0 +1,10 @@
+{
+ "choices": [
+  {
+   "message": {
+    "role": "assistant",
+    "content": "{\"people\": [{\"name\": \"Uncle Ned\", \"why\": \"Likes waffles.\"}, {\"name\": \"Rosa\", \"why\": \"Bakes on Sundays.\"}, {\"name\": \"Nobody Known\", \"why\": \"Made up.\"}]}"
+   }
+  }
+ ]
+}

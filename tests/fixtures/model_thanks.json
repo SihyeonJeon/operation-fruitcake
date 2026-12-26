@@ -1,0 +1,10 @@
+{
+ "choices": [
+  {
+   "message": {
+    "role": "assistant",
+    "content": "{\"note\": \"Dear Aunt Carol, thank you for thinking of my breakfasts. It made me smile.\"}"
+   }
+  }
+ ]
+}
