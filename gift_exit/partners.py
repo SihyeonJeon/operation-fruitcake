@@ -121,7 +121,7 @@ class HybridMemory(Memory):
         return super().search(space, words, top, where)
 
     def _fused(self, words, top):
-        """A store named in the question limits the search to its sentences. Each hit carries what was searched
+        """A store named in the question limits the search to its sentences. Each hit says what was searched
         and, as its score, the closeness in meaning, which is the number the search by meaning gives too."""
         filed = self.on_file()
         named = rules.stores_in(words, filed)
