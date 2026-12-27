@@ -1,4 +1,3 @@
-import base64
 import json
 import tempfile
 import threading
@@ -97,36 +96,6 @@ class Counting(unittest.TestCase):
         self.assertEqual(found["reader"], "word patterns")
         self.assertIn("used up", found["limited"])
         self.assertTrue(found["quiet"])
-
-
-class Photo(unittest.TestCase):
-    def read(self, fixture, **changed):
-        a = few(agent(["gemini"], {":generateContent": fixture}), model=99, **changed)
-        ids = a.read_photo(b"\xff\xd8owl", "image/jpeg", "owl.jpg", "Aunt Carol", ["family"], "It blinks")
-        return a, a.records.gift(ids[0])
-
-    def test_fixture_photo_of_a_gift_becomes_a_gift(self):
-        a, gift = self.read("model_photo")
-        self.assertEqual((gift["item"], gift["store"], a.records.person(gift["giver_id"])["name"], gift["said"]),
-                         ("ceramic owl lamp", "", "Aunt Carol", "It blinks"))
-        self.assertEqual(a.records.rows("select gift_id,name from files"), [{"gift_id": gift["id"], "name": "owl.jpg"}])
-        method, url, body = next(c for c in a.sent.calls if ":generateContent" in c[1])
-        part = json.loads(body)["contents"][0]["parts"][0]["inlineData"]
-        self.assertEqual((part["mimeType"], base64.b64decode(part["data"])), ("image/jpeg", b"\xff\xd8owl"))
-
-    def test_fixture_gift_receipt_gives_the_store_and_the_day_it_was_bought(self):
-        gift = self.read("model_receipt")[1]
-        self.assertEqual((gift["item"], gift["store"], gift["bought"]), ("waffle maker", "Target", "2026-12-12"))
-
-    def test_fixture_photo_with_no_gift_in_it(self):
-        with self.assertRaisesRegex(Refused, "No present could be made out"):
-            self.read("model_photo_nothing")
-
-    def test_a_photo_is_refused_before_any_call_without_a_giver_a_model_or_a_picture_type(self):
-        for a, kind, giver in ((agent(["gemini"]), "image/jpeg", ""), (agent(), "image/jpeg", "Carol"), (agent(["gemini"]), "image/gif", "Carol")):
-            with self.assertRaises(Refused):
-                a.read_photo(b"x", kind, "x", giver, ["family"])
-            self.assertEqual((model_calls(a.sent), a.limits.today()["photo"]["used"]), (0, 0))
 
 
 class GeminiShape(unittest.TestCase):

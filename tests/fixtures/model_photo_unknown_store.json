@@ -1,0 +1,23 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "{\"gifts\": [{\"item\": \"ceramic owl lamp\", \"store\": \"Hollow Tree Gifts\"}]}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 412,
+  "candidatesTokenCount": 96,
+  "totalTokenCount": 508
+ },
+ "modelVersion": "fixture-model",
+ "responseId": "fixture"
+}

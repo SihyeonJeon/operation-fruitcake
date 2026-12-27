@@ -1,6 +1,7 @@
 """What the agent does with a gift: read the note, work out a way out, propose people, draft
 the thank-you, set the wake-up. The model and the partners propose; rules.py and circles.py decide."""
 import datetime as dt
+import json
 
 from . import circles, config, rules, tasks, wake
 from .gateway import Gateway, GatewayError
@@ -26,6 +27,7 @@ class Agent:
         self.ears = ears or Ears(self.gateway)
         self.waker = waker or wake.Waker(self.records)
         self.disk = disk or DiskFiles()
+        self.waiting = DiskFiles("read")  # photos that were read and whose present isn't in the ledger yet
         self.stored = set()
 
     # intake
@@ -43,26 +45,58 @@ class Agent:
         found = self.model.ask(tasks.READ_NOTE, {"note": note, "today": now().date().isoformat(), "known": known})
         return self.file(found)
 
-    def read_photo(self, picture, content_type, name, giver, giver_circles, note=""):
-        """A photo of a present or of its gift receipt becomes a gift. A picture can't say who gave
-        it, so the owner does."""
-        if not _words(giver):
-            raise Refused("Say who gave it to you. The photo can't tell.")
+    def read_photo(self, picture, content_type, name, note=""):
+        """A photo of a present or of its gift receipt becomes a draft for the owner to correct. Nothing is in
+        the ledger until `add_from_photo`. Returns the draft's ID."""
         if not self.model.ready():
-            raise Refused("Reading a photo needs the model connector, and none is connected yet. "
-                          "The form below takes the same facts one by one.")
+            raise Refused("A photo can't be read yet, because no model is connected. The form takes the same facts one by one.")
         if content_type not in self.model.PICTURES:
             raise Refused("That kind of picture can't be read. JPEG, PNG, WebP and HEIC can.")
+        self._room(1)
+        self._shelf_room()
         self.limits.take("photo")
         found = self.model.ask(tasks.READ_PHOTO, {"today": now().date().isoformat(), "note": note}, (content_type, picture))
-        gifts = [{**{k: g.get(k) for k in ("item", "store", "bought")}, "giver": giver, "said": note}
-                 for g in found.get("gifts") or [] if isinstance(g, dict) and _words(g.get("item"))]
-        if not gifts:
-            raise Refused("No present could be made out in that photo.")
-        ids = self.file({"people": [{"name": giver, "circles": giver_circles}], "gifts": gifts})
-        for id in ids:
-            self._keep(id, "photo", name, picture, content_type)
+        listed = found.get("gifts") if isinstance(found.get("gifts"), list) else []
+        items = [{"item": _words(g["item"]), "store": rules.store_named(_words(g.get("store"))) or _words(g.get("store")),
+                  "bought": _past(g.get("bought")) or ""} for g in listed if isinstance(g, dict) and _words(g.get("item"))]
+        if not items:
+            raise Refused("No present could be made out in that photo. The form takes the same facts one by one.")
+        for old in self.records.rows("select id from drafts where at < ?", stamp(now() - dt.timedelta(days=1))):
+            self._drop_draft(old["id"])
+        id = self.waiting.put(name, picture, content_type)
+        with self.records.write() as db:
+            db.execute("insert into drafts values(?,?,?,?,?,?)", (id, stamp(), name[:120], content_type, note, json.dumps(items)))
+        return id
+
+    def draft(self, id):
+        """What a photo was read as: {id, name, note, items}. An item that is in the ledger by now is None."""
+        row = self.records.one("select * from drafts where id=?", id)
+        return {**row, "items": json.loads(row["items"])} if row else None
+
+    def add_from_photo(self, id, n, person, gift):
+        """The owner has checked the fields, so the present goes into the ledger with its photo."""
+        draft = self.draft(id)
+        if not draft or not 0 <= n < len(draft["items"]) or not draft["items"][n]:
+            raise Refused("That present isn't waiting to be added.")
+        if not _words(gift.get("item")) or not _words(gift.get("giver")):
+            raise Refused("It needs a name for the present and the person who gave it.")
+        self._room(1, 1)
+        self._shelf_room()
+        kept = self._put(draft["name"], self.waiting.get(id), draft["type"])
+        ids = self.file({"people": [person], "gifts": [gift]})
+        self._shelve(ids[0], "photo", draft["name"], *kept)
+        draft["items"][n] = None
+        if any(draft["items"]):
+            with self.records.write() as db:
+                db.execute("update drafts set items=? where id=?", (json.dumps(draft["items"]), id))
+        else:
+            self._drop_draft(id)
         return ids
+
+    def _drop_draft(self, id):
+        with self.records.write() as db:
+            db.execute("delete from drafts where id=?", (id,))
+        self.waiting.drop(id)
 
     def file(self, found):
         people = [p for p in found.get("people") or [] if isinstance(p, dict) and _words(p.get("name"))]
@@ -102,14 +136,22 @@ class Agent:
         self._keep(gift_id, kind, name, body, content_type)
 
     def _keep(self, gift_id, kind, name, body, content_type):
+        self._shelf_room()
+        self._shelve(gift_id, kind, name, *self._put(name, body, content_type))
+
+    def _shelf_room(self):
         if len(self.records.rows("select id from files")) >= config.MAX_FILES:
             raise Refused("The file shelf is full.")
+
+    def _put(self, name, body, content_type):
         shelf = files_for(self.gateway)
         shelf = self.disk if shelf.place == "disk" else shelf
-        ref = shelf.put(name, body, content_type)
+        return shelf.place, shelf.put(name, body, content_type)
+
+    def _shelve(self, gift_id, kind, name, place, ref):
         with self.records.write() as db:
             db.execute("insert into files(gift_id,kind,name,place,ref,added) values(?,?,?,?,?,?)",
-                       (gift_id, kind, name[:120], shelf.place, ref, stamp()))
+                       (gift_id, kind, name[:120], place, ref, stamp()))
 
     def _gift(self, id, open_only=False):
         gift = self.records.gift(id)

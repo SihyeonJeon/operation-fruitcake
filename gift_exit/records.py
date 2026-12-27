@@ -36,6 +36,8 @@ create table if not exists pages(
 create table if not exists fetches(
   sha256 text not null, fetched text not null, url text not null, store text not null, primary key(sha256, fetched));
 create table if not exists counts(day text not null, kind text not null, n integer not null, primary key(day, kind));
+create table if not exists drafts(
+  id text primary key, at text not null, name text not null, type text not null, note text not null, items text not null);
 create table if not exists answers(key text primary key, at text not null, body text not null);
 insert or ignore into fetches select sha256, fetched, url, store from pages where sha256 is not null;
 """
@@ -173,5 +175,5 @@ class Records:
 
     def clear(self):
         with self.write() as db:
-            for table in ("journal", "wakes", "history", "files", "gifts", "people"):
+            for table in ("journal", "wakes", "history", "files", "drafts", "gifts", "people"):
                 db.execute(f"delete from {table}")

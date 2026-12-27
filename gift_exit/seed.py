@@ -43,6 +43,7 @@ def plant(agent, work_out=True):
     problems = []
     agent.records.clear()
     agent.disk.clear()
+    agent.waiting.clear()
     try:
         agent.memory.forget("people")
     except GatewayError as error:

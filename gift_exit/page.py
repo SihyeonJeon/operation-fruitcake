@@ -67,7 +67,39 @@ def _times(n):
     return "once" if n == 1 else f"{n} times"
 
 
-def home(s, message=""):
+TYPED = ' <a href="#typed">Go to the form</a>'
+
+
+def facts(g=None, bought=False):
+    """The fields of one gift, empty or filled in."""
+    g = g or {}
+    value = lambda name: f' value="{e(g[name])}"' if g.get(name) else ""
+    return (f'''<p><label>Gift <input name="item" required maxlength="160"{value("item")}></label></p>
+<p><label>From <input name="giver" required maxlength="60"></label></p>
+<p><label>You know them through <input name="circles" required maxlength="120" placeholder="family, work"></label></p>
+<p><label>Store <input name="store" list="stores" maxlength="60"{value("store")}></label></p>
+<p><label>Received <input type="date" name="received"{value("received")}></label></p>
+''' + (f'<p><label>Bought, if a receipt says <input type="date" name="bought"{value("bought")}></label></p>\n' if bought else "")
+            + f'''<p><label>Who saw you open it <input name="present" maxlength="200" placeholder="names, with commas"></label></p>
+<p><label>What you thought of it <input name="said" maxlength="160"{value("said")}></label></p>''')
+
+
+def store_names(s):
+    return '<datalist id="stores">' + "".join(f'<option value="{e(x)}">' for x in s["stores"]) + "</datalist>"
+
+
+def photo(draft, s, message=""):
+    """What the model read in a photo, with every field open to correction."""
+    forms = "".join(form(f'/photo/{draft["id"]}/add', f'<input type="hidden" name="n" value="{n}">'
+                         + facts({**g, "said": draft["note"], "received": draft["at"][:10]}, bought=True), "Add it")
+                    for n, g in enumerate(draft["items"]) if g)
+    return shell("Check what the photo says", f"""<h1>Check what the photo says</h1>
+{f'<p role="status">{e(message)}</p>' if message else ''}
+<p>This was read in {e(draft["name"] or "your photo")}. Correct what is wrong and fill in what is missing. Nothing is added until you press the button.</p>
+{forms}{store_names(s)}<p><a href="/">Leave it</a></p>""")
+
+
+def home(s, message="", offer_form=False):
     rows = "".join(
         f'<tr><th scope="row"><a href="/gift/{g["id"]}">{e(g["item"])}</a></th><td>{e(g["giver"]["name"])}</td>'
         f'<td>{e(g["store"] or "store unknown")}</td><td>{e(_where(g))}</td>'
@@ -75,10 +107,9 @@ def home(s, message=""):
     journal = "".join(f'<li><time datetime="{e(j["at"])}">{e(j["at"])}</time> {e(j["text"])}</li>' for j in s["journal"])
     off = [n for n, on in (("the model", s["connected"]["model"]), ("Deepgram", s["connected"]["deepgram"]),
                            ("Box", s["connected"]["box"]), ("Pinecone", s["connected"]["pinecone"])) if not on]
-    stores = "".join(f'<option value="{e(x)}">' for x in s["stores"])
     return shell("Gifts you did not want", f"""
 <h1>Gifts you did not want</h1>
-{f'<p role="status">{e(message)}</p>' if message else ''}
+{f'<p role="status">{e(message)}{TYPED if offer_form else ""}</p>' if message else ''}
 <p>Tell it who gave you what. It finds the way back to the store that leaves the giver out, or a person outside the giver's
 circles who would like the thing.</p>
 <p>The household on this page is invented. Anyone can write to it, and anyone can <a href="#reset">put it back as it was</a>.
@@ -91,17 +122,10 @@ Used today: {e(", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for x in s["
 {form('/memo', '<p><label for="memo">Or a voice memo</label> <input id="memo" type="file" name="memo" accept="audio/*" required></p>', 'Listen to it', ' enctype="multipart/form-data"')}
 <h3>Or a photo</h3>
 {form('/photo', """<p><label>The present or its gift receipt <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" required></label></p>
-<p><label>From <input name="giver" required maxlength="60"></label></p>
-<p><label>You know them through <input name="circles" required maxlength="120" placeholder="family, work"></label></p>
-<p><label>Anything to add <input name="note" maxlength="160"></label></p>""", 'Read the photo', ' enctype="multipart/form-data"')}
-<h3>Or fact by fact</h3>
-{form('/gift', f'''<p><label>Gift <input name="item" required maxlength="160"></label></p>
-<p><label>From <input name="giver" required maxlength="60"></label></p>
-<p><label>You know them through <input name="circles" required maxlength="120" placeholder="family, work"></label></p>
-<p><label>Store <input name="store" list="stores" maxlength="60"></label><datalist id="stores">{stores}</datalist></p>
-<p><label>Received <input type="date" name="received"></label></p>
-<p><label>Who saw you open it <input name="present" maxlength="200" placeholder="names, with commas"></label></p>
-<p><label>What you thought of it <input name="said" maxlength="160"></label></p>''', 'Add it')}</section>
+<p><label>Anything to add <input name="note" maxlength="160"></label></p>
+<p>You check every field before the gift is added.</p>""", 'Read the photo', ' enctype="multipart/form-data"')}
+<h3 id="typed">Or fact by fact</h3>
+{form('/gift', facts(), 'Add it')}{store_names(s)}</section>
 <section id="reset"><h2>Start over</h2>{form('/reset', '<p>Puts the invented household back as it was.</p>', 'Put it back')}</section>
 {f'<footer><p>Not connected yet: {e(", ".join(off))}.</p></footer>' if off else ''}""")
 

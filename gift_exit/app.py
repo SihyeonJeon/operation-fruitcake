@@ -52,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
                 WRITING.release()
         said = asked.get("said", "")[:400]
         if url.path == "/":
-            return self.reply(200, page.home(view.state(AGENT), said))
+            return self.reply(200, page.home(view.state(AGENT), said, offer_form=asked.get("form") == "typed"))
         if url.path == "/sweater":
             body, packed = sweater.show(view.state(AGENT)).encode(), {"Vary": "Accept-Encoding"}
             if "gzip" in self.headers.get("Accept-Encoding", ""):
@@ -76,6 +76,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/evidence.txt":
             lines = ["\t".join((str(s["gift"]), s["store"], s["sha256"], s["fetched"], s["url"], s["sentence"])) for s in view.sentences(AGENT)]
             return self.reply(200, "\n".join(lines) + "\n", "text/plain; charset=utf-8")
+        found = re.fullmatch(r"/photo/([0-9a-f]{32})", url.path)
+        draft = AGENT.draft(found.group(1)) if found else None
+        if draft:
+            return self.reply(200, page.photo(draft, view.state(AGENT), said))
         found = re.fullmatch(r"/evidence/([0-9a-f]{64})", url.path)
         if found:
             return self.evidence(found.group(1), asked.get("q", ""))
@@ -124,26 +128,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, page.problem("No", "This form came from another site."))
         path = urllib.parse.urlsplit(self.path).path
         found = re.fullmatch(r"/gift/(\d{1,9})/(work|day|decide|plan|give|thanks|file)", path)
-        back = f"/gift/{found.group(1)}" if found else "/"
+        read = re.fullmatch(r"/photo/([0-9a-f]{32})/add", path)
+        back = f"/gift/{found.group(1)}" if found else f"/photo/{read.group(1)}" if read and AGENT.draft(read.group(1)) else "/"
+        more = {"form": "typed"} if path == "/photo" else {}
         try:
             fields = self.fields()
             with WRITING:
-                back, said = self.act(path, fields, found) or (back, "")
+                back, said = self.act(path, fields, found, read) or (back, "")
         except Refused as no:
-            return self.go(back, str(no))
+            return self.go(back, str(no), **more)
         except LimitReached as full:
-            return self.go(back, str(full))
+            return self.go(back, str(full), **more)
         except GatewayError:
-            return self.go(back, "A connected service did not answer. Try once more in a minute.")
+            return self.go(back, "A connected service did not answer. Try once more in a minute.", **more)
         except Exception as error:
             print(stamp(), path, repr(error), flush=True)
             return self.reply(500, page.problem("That failed", "Something broke on this side. What was saved before that is still there."))
         self.go(back, said)
 
-    def go(self, back, said):
-        self.reply(303, "", Location=(back.partition("#")[0] if said else back) + ("?" + urllib.parse.urlencode({"said": said}) if said else ""))
+    def go(self, back, said, **more):
+        self.reply(303, "", Location=(back.partition("#")[0] if said else back) + ("?" + urllib.parse.urlencode({"said": said, **more}) if said else ""))
 
-    def act(self, path, f, found):
+    def act(self, path, f, found, read=None):
         """Runs one action; returns (where to go next, what to say there)."""
         text = lambda name: f.get(name) if isinstance(f.get(name), str) else ""
         number = lambda name: int(text(name)) if text(name).isascii() and text(name).isdigit() else 0
@@ -159,7 +165,13 @@ class Handler(BaseHTTPRequestHandler):
             photo = upload("photo")
             if not photo:
                 raise Refused("There is no photo in that form.")
-            return self.added(AGENT.read_photo(photo[2], photo[1], photo[0], text("giver"), text("circles").split(","), text("note")[:160]))
+            return f"/photo/{AGENT.read_photo(photo[2], photo[1], photo[0], text('note')[:160])}", ""
+        if read:
+            ids = AGENT.add_from_photo(read.group(1), number("n"), {"name": text("giver"), "circles": text("circles").split(",")}, {
+                "item": text("item"), "giver": text("giver"), "store": text("store"), "received": text("received"),
+                "bought": text("bought"), "present": text("present").split(","), "said": text("said")})
+            there = self.added(ids)
+            return (f"/photo/{read.group(1)}", "Added. There is more in this photo.") if AGENT.draft(read.group(1)) else there
         if path == "/gift":
             return self.added(AGENT.file({
                 "people": [{"name": text("giver"), "circles": text("circles").split(",")}],

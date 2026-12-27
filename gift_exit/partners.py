@@ -170,8 +170,8 @@ class DiskFiles:
 
     place = "disk"
 
-    def __init__(self):
-        self.folder = config.DATA / "files"
+    def __init__(self, folder="files"):
+        self.folder = config.DATA / folder
 
     def put(self, name, body, content_type):
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -183,6 +183,9 @@ class DiskFiles:
         if not re.fullmatch(r"[0-9a-f]{32}", ref):
             raise ValueError("not a file reference")
         return (self.folder / ref).read_bytes()
+
+    def drop(self, ref):
+        (self.folder / ref).unlink(missing_ok=True)
 
     def clear(self):
         if self.folder.exists():

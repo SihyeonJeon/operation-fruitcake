@@ -24,17 +24,19 @@ refused too. The same check runs again when you record giving the present away.
 
 ## Check a sentence yourself
 
-Every store sentence on the page links to the text the agent read, with the sentence marked in its place, the address, the
-time of the fetch and the SHA-256 of the bytes. Where the page's markup keeps a label and its sentence apart, the view
-lists the pieces that were joined. The bytes stay on the Sprite's disk while a sentence from them is on show. From
-anywhere with `curl`:
+Every store sentence on a present's page links to a short extract of the store's page: the sentence marked in its place, up to
+300 characters on each side, the address, the time of the fetch, the SHA-256 of the bytes and their number. Where the
+page's markup keeps a label and its sentence apart, the view lists the pieces that were joined. The Sprite keeps the bytes on
+its own disk for its check and serves no whole page. A sentence that isn't on show opens nothing.
+
+To compare with the stores themselves, from any machine with `curl` and `python3`:
 
 ```sh
 tools/check-evidence.sh https://gift-exit-cag74.sprites.app
 ```
 
-It fetches the list of sentences (`/evidence.txt`), the text and the bytes, and prints for each sentence whether it stands
-in the text and whether the hash matches.
+It fetches each store's page and prints for each sentence whether it stands there now and whether it stands in the
+Sprite's extract. A hash can only be compared when the store sends the same bytes to both machines.
 
 ## The last day
 
@@ -57,7 +59,7 @@ finds each one a place.
 | Sprite disk | One SQLite file with people, presents and every decision, plus the fetched pages |
 | `sprite-env automation` | One wake-up a week before the last day, or on the day a present is due to go out. Set and deleted from inside the Sprite, with no token on it |
 | Pinecone connector | Store sentences, searched in the owner's words, and people's likes, matched against a present. People are stored there as a number and what they like |
-| Model connector (Gemini) | Reads a note, a photo of a present or its gift receipt, and a store's pages; suggests people; drafts the thank-you |
+| Model connector (Gemini) | Reads a note, a photo of a present or its gift receipt (you check every field before it is added), and a store's pages; suggests people; drafts the thank-you |
 | Deepgram connector | Turns a voice memo into a note |
 | Box connector | Keeps photos and paperwork. Without it they stay on the Sprite's disk |
 

@@ -16,7 +16,7 @@ READ_PHOTO = """The owner of a gift ledger has photographed a present they recei
 it. Say what the picture shows so the ledger can be filled in.
 
 Return JSON: {"gifts": [{"item", "store", "bought"}]}. "item" is the thing in a few plain words, as its owner would \
-name it. "store" is the store the picture names. "bought" is the purchase date printed on a receipt, as YYYY-MM-DD. \
+name it. "store" is the store named on a label, bag, tag or receipt in the picture. "bought" is the purchase date printed on a receipt, as YYYY-MM-DD. \
 Leave out what the picture doesn't show. "today" helps with a date printed without its year. "note" is anything the \
 owner added."""
 
