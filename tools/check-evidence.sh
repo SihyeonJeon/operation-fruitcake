@@ -25,19 +25,30 @@ text = re.sub(r"<[^>]{0,3000}>", " ", text).lower()
 print(re.sub(r"(?<!\d)\.|\.(?!\d)|[^a-z0-9$.]", "", text))'
 }
 
-cut -f5 "$box/list" | sort -u > "$box/urls"
-n=0
-while IFS= read -r url; do
-  [ -n "$url" ] || continue
-  n=$((n + 1))
-  # The agent asks under the same name. A store that refuses is left alone.
+# One store page, once. The agent asks under the same name. A store that refuses is left alone.
+page() {
+  n=$1 url=$2
   if curl -fsSL --compressed --max-time 30 --proto '=https' -A gift-exit/0.1 -H 'Accept: text/html,application/xhtml+xml' \
       -H 'Accept-Language: en-US,en;q=0.9' -o "$box/page$n" -- "$url" 2>/dev/null && [ -s "$box/page$n" ]; then
     sha256sum < "$box/page$n" | cut -c1-64 > "$box/sum$n"
     words < "$box/page$n" > "$box/words$n"
   fi
-  printf '%s\t%s\n' "$n" "$url" >> "$box/pages"
-done < "$box/urls"
+}
+
+cut -f5 "$box/list" | sort -u | grep . | awk '{ print NR "\t" $0 }' > "$box/pages"
+while IFS="$tab" read -r n url; do
+  page "$n" "$url" &
+  [ $((n % 8)) -ne 0 ] || wait
+done < "$box/pages"
+wait
+n=0
+while IFS="$tab" read -r gift store sha fetched url sentence; do
+  n=$((n + 1))
+  [ "$sha" != earlier-capture ] || continue
+  curl -fsS --max-time 60 -G --data-urlencode "q=$sentence" "$site/evidence/$sha" > "$box/view$n" 2>/dev/null &
+  [ $((n % 6)) -ne 0 ] || wait
+done < "$box/list"
+wait
 
 all=0 shown=0 apart=0 there=0 unread=0
 while IFS="$tab" read -r gift store sha fetched url sentence; do
@@ -56,8 +67,7 @@ while IFS="$tab" read -r gift store sha fetched url sentence; do
     excerpt='none, copied on another machine' same=- apart=$((apart + 1))
   else
     marked=$(printf '%s' "$sentence" | sed "s/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/\"/\&quot;/g; s/'/\&#x27;/g")
-    curl -fsS --max-time 60 -G --data-urlencode "q=$sentence" "$site/evidence/$sha" > "$box/view" 2>/dev/null || : > "$box/view"
-    if grep -qF -- "<mark id=\"sentence\">$marked</mark>" "$box/view"; then excerpt=yes shown=$((shown + 1)); else excerpt=NO; fi
+    if grep -qF -- "<mark id=\"sentence\">$marked</mark>" "$box/view$all"; then excerpt=yes shown=$((shown + 1)); else excerpt=NO; fi
     if [ "$same" != - ] && [ "$(cat "$box/sum$n")" = "$sha" ]; then same=yes; fi
   fi
   printf 'store page: %s | excerpt: %s | same bytes: %s | gift %s | %s | %s\n' "$live" "$excerpt" "$same" "$gift" "$store" "$sentence"
