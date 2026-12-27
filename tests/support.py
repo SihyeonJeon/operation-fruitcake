@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.environ.setdefault("GIFT_EXIT_DATA", tempfile.mkdtemp(prefix="gift-exit-test-"))
 os.environ["GIFT_EXIT_MODEL"] = "fixture-model"
+os.environ["GIFT_EXIT_LOOK"] = "plain"  # most tests read the unstyled pages; test_frame_a turns the other look on
 
 from gift_exit.agent import Agent  # noqa: E402
 from gift_exit.gateway import Gateway  # noqa: E402

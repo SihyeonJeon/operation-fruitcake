@@ -51,7 +51,7 @@ def state(agent, full=False):
     names = {p["id"]: p["name"] for p in people}
     granted = agent.gateway.connections()
     return {
-        "product": config.PRODUCT_NAME,
+        "product": config.name(),
         "gifts": [gift(agent, g, names, full) for g in agent.records.gifts()],
         "people": [{**p, "next_occasion": agent.next_occasion(p)} for p in people],
         "journal": agent.records.rows("select at,gift_id,text from journal order by id desc limit 50"),

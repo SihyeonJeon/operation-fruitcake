@@ -10,7 +10,7 @@ WIDTH, HEIGHT = 1269, 900
 GROUND, SHADE, DOT, BAND = "#9ba2eb", "#737bd3", "#1a6c52", "#f9feff"
 TINSEL = ("#ce2660", "#2d6c57", "#f0c669", "#ffffff")
 THIN, THICK = 8, 13
-SHARES = (50, 11, 8, 31)  # how often each tinsel color comes up
+SHARES = (20, 16, 10, 54)  # how often each tinsel color comes up
 
 BODY = ("462,118! 420,150 398,250 400,360 412,458! 392,560 356,668 343,760 366,834 440,868 560,880 690,866 800,848 900,856 "
         "968,866 992,820 994,720 982,560 966,440 968,360! 992,250 968,150 930,112! 700,150")
@@ -55,7 +55,7 @@ def zigzag(line, count, swing, thick):
     return top, low
 
 
-def fringe(seed, spots, thin, thick):
+def fringe(seed, spots, thin, thick, step=0, dry=1.0):
     """Tinsel: every tuft is its own stroke of color, some with an ink stroke beside it."""
     rnd, out = random.Random(seed), []
     for n, (x, y, dx, dy) in enumerate(spots):
@@ -65,13 +65,13 @@ def fringe(seed, spots, thin, thick):
         middle = (x + dx * .5 - dy * bend, y + dy * .5 + dx * bend, False)
         tuft = [(x, y, False), middle, (x + dx, y + dy, False)]
         color = rnd.choices(TINSEL, SHARES)[0]
-        out.append(f'<path fill="{color}" d="{brush(tuft, thin, thick, f"{seed}/{n}", dry=0, taper=True)}"/>')
+        out.append(f'<path fill="{color}" d="{brush(tuft, thin, thick, f"{seed}/{n}", dry=0, step=step, taper=True)}"/>')
         if rnd.random() < .6:
             side = rnd.choice((-1, 1)) * thick * .55
             size = (dx * dx + dy * dy) ** .5
             ox, oy = -dy / size * side, dx / size * side
             line = [(px + ox + dx * .12, py + oy + dy * .12, False) for px, py, _ in tuft]
-            out.append(f'<path fill="{INK}" d="{brush(line, 3, 5.5, f"{seed}/ink/{n}", taper=True)}"/>')
+            out.append(f'<path fill="{INK}" d="{brush(line, 3, 5.5, f"{seed}/ink/{n}", dry=dry, step=step, taper=True)}"/>')
     return "".join(out)
 
 

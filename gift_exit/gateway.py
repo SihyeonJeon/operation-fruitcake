@@ -34,7 +34,8 @@ def http(method, url, body=None, headers=None, timeout=125):
 
 class Gateway:
     # A question sent beside the warm-up got the 502 above after about 15 s, two times out of two on 2026-12-27.
-    # One sent after the warm-up had finished got none, also two out of two.
+    # With this wait, on the same day: two questions sent as the first request answered in about 5 s without a 502. One
+    # sent at the same moment as "/" waited 1.5 s after the warm-up and still got the 502, and the second try answered.
     SETTLED, LONGEST, STEP = 1.5, 10.0, 0.05
 
     def __init__(self, send=http):

@@ -161,9 +161,9 @@ class Drawing:
         xs = [x for x, _, _ in points(spec)]
         return max(xs) - min(xs) < 40
 
-    def line(self, spec, thin=3, thick=6, closed=False, color=INK, dry=1.0):
+    def line(self, spec, thin=3, thick=6, closed=False, color=INK, dry=1.0, step=0):
         self.count += 1
-        self.ink(brush(spec, thin * self.weight, thick * self.weight, f"{self.seed}/{self.count}", closed, dry, self.step), color)
+        self.ink(brush(spec, thin * self.weight, thick * self.weight, f"{self.seed}/{self.count}", closed, dry, step or self.step), color)
 
     def part(self, spec, color, thin=5, thick=11, edge=True):
         """A filled piece with its outline."""

@@ -1,4 +1,4 @@
-# gift-exit
+# Operation Fruitcake
 
 A personal agent for the presents its owner did not want. Tell it who gave you what. For each present it finds:
 
@@ -68,24 +68,28 @@ from it. The wake-up uses the day on show.
 
 ## The sweater
 
-`/sweater` draws the same records as an ugly sweater. Every undecided present is pinned to it as a stuffed toy, or as a
+The sweater draws the same records. Every undecided present is pinned to it as a stuffed toy, or as a
 parcel with a hang tag, and links to its page. A decided one leaves two loose threads and the holes. The
 drawing is SVG written by code: `gift_exit/ink.py` is the brush, `garment.py` the wool, `toys.py` the presents and `sweater.py`
 finds each one a place.
 
-`/a` is a preview of one look for the home page, with the same sweater and records on a plain form page. Its typeface is Public Sans
-2.001, served from `gift_exit/data/fonts` with its license (SIL OFL 1.1) beside it.
+The sweater is on the home page. `/sweater` shows it alone.
+
+## Two looks
+
+`GIFT_EXIT_LOOK` picks how the pages look. `a`, the default, sets them as plain official form pages (`gift_exit/frame_a.py`,
+`gift_exit/data/frame_a.css`). `plain` serves the unstyled pages the project started with, under their old name (`gift_exit/page.py`).
+The records, the addresses and the forms' fields are the same in both. The typeface of `a` is Public Sans 2.001, served from
+`gift_exit/data/fonts` with its license (SIL OFL 1.1) beside it.
 
 ## What each part does
 
 | Part | Job |
 | --- | --- |
-| Sprite disk | One SQLite file with people, presents and every decision, plus the fetched pages |
+| Sprite disk | One SQLite file with people, presents and every decision, plus the fetched pages, photos and paperwork |
 | `sprite-env automation` | One wake-up a week before the last day, or on the day a present is due to go out. Set and deleted from inside the Sprite, with no token on it |
 | Pinecone connector | Store sentences, found by hybrid search and by meaning and put in order by a hosted reranker, and people's likes, matched against a present. People are stored there as a number and what they like |
 | Model connector (Gemini) | Reads a note, a photo of a present or its gift receipt (you check every field before it is added), and a store's pages; suggests people; drafts the thank-you |
-| Deepgram connector | Turns a voice memo into a note |
-| Box connector | Keeps photos and paperwork. Without it they stay on the Sprite's disk |
 
 The agent asks the gateway which connectors it has been granted and uses those. A call sent in the first moments
 after a sleep can answer 502. It is sent once more, and calls wait for the warm-up, a small call made when a request arrives after a
@@ -105,7 +109,7 @@ Macy's, Nike, REI and H&M.
 
 ## Limits on the public page
 
-Anyone can write to the live page. In one day (UTC) it takes 40 notes, 20 photos and papers, 20 voice memos and 200 calls to
+Anyone can write to the live page. In one day (UTC) it takes 40 notes, 20 photos and papers and 200 calls to
 the model, and it says so when one of them is used up. The count and the check are one SQL statement, so requests that arrive
 together can't pass the limit. Questions already answered in the last two days are answered from disk. `GIFT_EXIT_LIMIT_MODEL`
 and its siblings change the numbers.
@@ -141,4 +145,4 @@ echo GIFT_EXIT_MODEL=the-model-name >> /home/sprite/gift-exit/var/settings.env
 sudo systemctl restart gift-exit
 ```
 
-The tests for the model, Deepgram and Box use hand-written fixtures in `tests/fixtures`; their names say so.
+The tests for the model use hand-written fixtures in `tests/fixtures`; their names say so.

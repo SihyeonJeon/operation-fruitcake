@@ -1,5 +1,6 @@
 """The things on the sweater: one stuffed toy for each present of the invented household, and a wrapped parcel with
 a hang tag for everything else. Every drawing hangs from its pin at (0, 0)."""
+import math
 import random
 from functools import lru_cache
 
@@ -322,7 +323,7 @@ LETTERS = {
     "R": "06 00 30 42 33 03|23 46", "S": "41 20 01 23 45 26 05", "T": "00 40|20 26", "U": "00 04 26 44 40", "V": "00 26 40", "W": "00 16 23 36 40",
     "X": "00 46|40 06", "Y": "00 23 40|23 26", "Z": "00 40 06 46", "0": "20 02 04 26 44 42 20|24 22", "1": "11 20 26", "2": "01 20 42 06 46",
     "3": "00 40 23 44 26 05", "4": "36 30 04 44", "5": "40 00 02 32 44 26 05", "6": "40 02 04 26 44 23 03", "7": "00 40 16",
-    "8": "20 01 45 26 05 41 20", "9": "06 44 42 20 02 23 43", "&": "46 01 20 31 04 26 44", "'": "20 21", "-": "03 43", "?": "01 20 41 23 24|26 26", ".": "25 26",
+    "8": "20 01 45 26 05 41 20", "9": "06 44 42 20 02 23 43", "&": "46 01 20 31 04 26 44", "'": "20 21", "-": "03 43", "?": "01 20 41 23 24|25 26", ".": "25 26",
 }
 
 
@@ -350,8 +351,9 @@ def letter(d, text, x, y, size, turn):
     for k, c in enumerate(text):
         for stroke in LETTERS.get(c, "").split("|") if c != " " else ():
             spots = [(left + (k * 5.6 + int(p[0])) * unit, int(p[1]) * unit, len(c) == 1 and c in "AEFHIKLMNTVWXYZ147") for p in stroke.split()]
-            if len(spots) > 1:
-                d.line(moved(spots, x, y, turn=turn), 2.4, 3.4, dry=0)
+            # a small present is drawn with long steps, and a stroke needs two of them to be drawn at all
+            step = min([d.step] + [math.dist(a[:2], b[:2]) / 2 for a, b in zip(spots, spots[1:])])
+            d.line(moved(spots, x, y, turn=turn), 2.4, 3.4, dry=0, step=step)
 
 
 def parcel(d, item, id):

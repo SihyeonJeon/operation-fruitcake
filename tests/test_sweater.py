@@ -8,8 +8,8 @@ from tests.support import agent
 from gift_exit import app, seed, sweater, view
 from gift_exit.config import MAX_GIFTS
 from gift_exit.garment import BAND, DOT, GROUND, HEIGHT, SHADE, WIDTH, regions, silhouette
-from gift_exit.ink import inside
-from gift_exit.toys import LETTERS, SEEDED, edges_of, words_for_tag
+from gift_exit.ink import Drawing, inside
+from gift_exit.toys import LETTERS, SEEDED, edges_of, letter, words_for_tag
 
 STEP = 4
 ALLOWED, GARMENT = regions(), silhouette()
@@ -123,6 +123,16 @@ class Drawn(unittest.TestCase):
         self.assertEqual(words_for_tag("ship in a bottle, large"), ["SHIP IN A", "BOTTLE"])
         self.assertEqual(words_for_tag("unquestionably"), ["UNQUESTION"])
         self.assertTrue(all(c in LETTERS for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
+
+    def test_every_letter_keeps_its_strokes(self):
+        """At each size a parcel is given with 13 to 60 presents, no stroke of a letter comes out empty."""
+        scales = {spot["scale"] for n in (13, 20, 30, 40, 50, 60) for spot in sweater.arrange(household(n)) if spot["kind"][1] is not None}
+        self.assertLess(min(scales), .6)
+        for scale in scales:
+            for c in LETTERS:
+                d = Drawing("tag", scale)
+                letter(d, c, 0, 0, 13, 6)
+                self.assertEqual(len(re.findall(r'd="M[^"]+z"', "".join(d.out))), len(LETTERS[c].split("|")), (c, scale))
 
     def test_the_collar_keeps_its_size_however_many_presents(self):
         few = sweater.drawing(view.state(self.agent)["gifts"])

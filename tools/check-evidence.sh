@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks every store sentence the agent shows, from the machine this runs on:
+# Operation Fruitcake: checks every store sentence the agent shows, from the machine this runs on:
 #   tools/check-evidence.sh https://gift-exit-cag74.sprites.app
 # It needs curl and python3. For each sentence it prints one line:
 #   store page: is the sentence in the store's own page, fetched here and now? "not read" means the store sent no page.

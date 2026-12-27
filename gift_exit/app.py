@@ -78,13 +78,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def packed(self, body, kind="text/html; charset=utf-8", **headers):
+    def packed(self, body, kind="text/html; charset=utf-8", status=200, **headers):
         """The same, compressed for a browser that takes it. Fonts are compressed already."""
         if not kind.startswith("font/"):
             headers["Vary"] = "Accept-Encoding"
             if "gzip" in self.headers.get("Accept-Encoding", ""):
                 body, headers["Content-Encoding"] = gzip.compress(body, 6), "gzip"
-        self.reply(200, body, kind, **headers)
+        self.reply(status, body, kind, **headers)
+
+    def show(self, name, *args, status=200, **more):
+        """One page in the look the settings name. Both files have a function for each page."""
+        if config.LOOK == "plain":
+            return self.reply(status, getattr(page, name)(*args, **more))
+        host = self.headers.get("Host", "").partition(":")[0]
+        self.packed(frame_a.render(host, *getattr(frame_a, name)(*args, **more)).encode(), status=status)
 
     def log_message(self, form, *args):
         pass
@@ -97,8 +104,8 @@ class Handler(BaseHTTPRequestHandler):
         asked = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         if url.path == "/health":
             return self.reply(200, '{"ok":true}', "application/json")
-        if url.path == "/a":  # answered before anything due is written down: this page only reads
-            return self.packed(frame_a.show(view.state(AGENT), self.headers.get("Host", "").partition(":")[0]).encode())
+        if url.path == "/a":  # where this look stood before it was the site
+            return self.reply(302, "", Location="/")
         found = frame_a.file(url.path)
         if found:
             return self.packed(*found, **{"Cache-Control": "public, max-age=3600"})
@@ -110,34 +117,33 @@ class Handler(BaseHTTPRequestHandler):
                 WRITING.release()
         said = asked.get("said", "")[:400]
         if url.path == "/":
-            return self.reply(200, page.home(view.state(AGENT), said, offer_form=asked.get("form") == "typed"))
+            return self.show("home", view.state(AGENT), said, offer_form=asked.get("form") == "typed")
         if url.path == "/sweater":
-            body, packed = sweater.show(view.state(AGENT)).encode(), {"Vary": "Accept-Encoding"}
-            if "gzip" in self.headers.get("Accept-Encoding", ""):
-                body, packed["Content-Encoding"] = gzip.compress(body, 6), "gzip"
-            return self.reply(200, body, **packed)
+            if config.LOOK == "plain":
+                return self.packed(sweater.show(view.state(AGENT)).encode())
+            return self.show("sweater", view.state(AGENT))
         if url.path == "/sweater.css":
             return self.reply(200, sweater.STYLE, "text/css; charset=utf-8")
         if url.path == "/state.json":
             return self.reply(200, json.dumps(view.state(AGENT, full=True), ensure_ascii=False, indent=1), "application/json; charset=utf-8")
         if url.path == "/people":
-            return self.reply(200, page.people(view.state(AGENT)))
+            return self.show("people", view.state(AGENT))
         if url.path == "/ask":
             question = asked.get("q", "").strip()[:200]
             if not question:
-                return self.reply(200, page.ask())
+                return self.show("ask")
             try:
-                return self.reply(200, page.ask(question, [{**h, "on_show": view.on_show(AGENT, h["sha256"], h["sentence"])}
-                                                               for h in AGENT.ask_stores(question)]))
+                return self.show("ask", question, [{**h, "on_show": view.on_show(AGENT, h["sha256"], h["sentence"])}
+                                                   for h in AGENT.ask_stores(question)])
             except GatewayError:
-                return self.reply(502, page.ask(question, problem="The search did not answer. Try once more in a minute."))
+                return self.show("ask", question, status=502, problem="The search did not answer. Try once more in a minute.")
         if url.path == "/evidence.txt":
             lines = ["\t".join((str(s["gift"]), s["store"], s["sha256"], s["fetched"], s["url"], s["sentence"])) for s in view.sentences(AGENT)]
             return self.reply(200, "\n".join(lines) + "\n", "text/plain; charset=utf-8")
         found = re.fullmatch(r"/photo/([0-9a-f]{32})", url.path)
         draft = AGENT.draft(found.group(1)) if found else None
         if draft:
-            return self.reply(200, page.photo(draft, view.state(AGENT), said))
+            return self.show("photo", draft, view.state(AGENT), said)
         found = re.fullmatch(r"/evidence/([0-9a-f]{64})", url.path)
         if found:
             return self.evidence(found.group(1), asked.get("q", ""))
@@ -146,8 +152,8 @@ class Handler(BaseHTTPRequestHandler):
             state = view.state(AGENT, full=True)
             row = next((g for g in state["gifts"] if g["id"] == int(found.group(1))), None)
             if row:
-                return self.reply(200, page.gift(row, state, said))
-        self.reply(404, page.problem("Not here", "There is nothing at this address."))
+                return self.show("gift", row, state, said)
+        self.show("problem", "Not here", "There is nothing at this address.", status=404)
 
     def evidence(self, digest, quoted):
         """The lines around a sentence the agent shows now. Nothing else of a store's page is given out."""
@@ -155,8 +161,8 @@ class Handler(BaseHTTPRequestHandler):
             saved, times = AGENT.library.read(digest)
             place = saved.place(quoted) if saved else None
             if place:
-                return self.reply(200, page.evidence(saved, times, len(AGENT.library.bytes(digest)), place))
-        self.reply(404, page.problem("Not here", "The agent isn't showing that sentence from that page now."))
+                return self.show("evidence", saved, times, len(AGENT.library.bytes(digest)), place)
+        self.show("problem", "Not here", "The agent isn't showing that sentence from that page now.", status=404)
 
     def fields(self):
         """Form fields as text; an uploaded file as (name, type, bytes)."""
@@ -183,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         origin = self.headers.get("Origin")
         if origin and origin != "null" and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
-            return self.reply(403, page.problem("No", "This form came from another site."))
+            return self.show("problem", "No", "This form came from another site.", status=403)
         path = urllib.parse.urlsplit(self.path).path
         found = re.fullmatch(r"/gift/(\d{1,9})/(work|day|decide|plan|give|thanks|file)", path)
         read = re.fullmatch(r"/photo/([0-9a-f]{32})/add", path)
@@ -201,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.go(back, "A connected service did not answer. Try once more in a minute.", **more)
         except Exception as error:
             print(stamp(), path, repr(error), flush=True)
-            return self.reply(500, page.problem("That failed", "Something broke on this side. What was saved before that is still there."))
+            return self.show("problem", "That failed", "Something broke on this side. What was saved before that is still there.", status=500)
         self.go(back, said)
 
     def go(self, back, said, **more):
@@ -229,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
                 "item": text("item"), "giver": text("giver"), "store": text("store"), "received": text("received"),
                 "bought": text("bought"), "present": text("present").split(","), "said": text("said")})
             there = self.added(ids)
-            return (f"/photo/{read.group(1)}", "Added. There is more in this photo.") if AGENT.draft(read.group(1)) else there
+            return (f"/photo/{read.group(1)}", frame_a.MORE) if AGENT.draft(read.group(1)) else there
         if path == "/gift":
             return self.added(AGENT.file({
                 "people": [{"name": text("giver"), "circles": text("circles").split(",")}],
@@ -240,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
             return "/people", ""
         if path == "/reset":
             seed.plant(AGENT)
-            return "/", "The invented household is back as it was."
+            return "/", frame_a.RESET
         if not found:
             raise Refused("There is nothing at this address.")
         id, action = int(found.group(1)), found.group(2)
@@ -264,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
             if not file or not re.match(r"image/|application/pdf$", file[1]):
                 raise Refused("That isn't a photo or a PDF.")
             AGENT.keep_file(id, "photo" if file[1].startswith("image/") else "paperwork", file[0], file[2], file[1])
-            return here, "Kept with the gift."
+            return here, frame_a.KEPT
         return here, f"Saved, but the wake-up could not be scheduled: {problem}" if problem else ""
 
     @staticmethod

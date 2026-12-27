@@ -1,12 +1,15 @@
-"""One candidate look for the home page, at /a: a plain official form page with the sweater on it. It reads the same
-state as the plain page and changes nothing. The values in data/frame_a.css are measured on USWDS and VA.gov."""
+"""The site as plain official form pages with the sweater on the first one. Like page.py it draws the data of view.py and
+decides nothing. GIFT_EXIT_LOOK picks between the two. The values in data/frame_a.css are measured on USWDS, VA.gov and GOV.UK.
+
+Each page is a function that returns (title, body, the address its side link points to); `render` puts the frame around it."""
 import datetime as dt
+import hashlib
 from functools import lru_cache
 from html import escape as e
 from pathlib import Path
 from random import Random
 
-from . import config
+from . import config, page, rules
 from .garment import fringe
 from .sweater import drawing
 
@@ -14,10 +17,15 @@ DATA = Path(__file__).parent / "data"
 FILES = {"/a/style.css": ("frame_a.css", "text/css; charset=utf-8"),
          "/a/regular.woff2": ("fonts/PublicSans-Regular.woff2", "font/woff2"),
          "/a/bold.woff2": ("fonts/PublicSans-Bold.woff2", "font/woff2")}
-COLUMNS = ("Case", "Gift", "Given by", "Store", "Status", "Last day to return")
 CHECK_INS = 3
-# The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high.
-TILE, DROP, LONGEST = 2400, 93, 84
+SILENT = "The store's page does not say."
+# What the service says when something worked. Anything else it says is a refusal or a limit, and is set in red.
+KEPT, RESET, MORE = "Kept with the gift.", "The invented household is back as it was.", "Added. There is more in this photo."
+# The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high, and the strip is
+# long enough for a window 1920 px wide, where it is 28 px high.
+LONG, DROP, LONGEST = 6400, 93, 84
+SIDE = (("/", "Gifts on file"), ("/people", "Known associates"), ("/ask", "Ask the stores"))
+FOOT = (*SIDE, ("/evidence.txt", "Store sentences on file"), ("/state.json", "State as JSON"))
 
 
 def file(path):
@@ -32,20 +40,84 @@ def file(path):
 
 @lru_cache(maxsize=1)
 def tinsel():
-    """A strip that repeats sideways without a seam: what crosses one end is drawn at the other end too."""
+    """The strip under the band, from one seed. In a window wider than the strip it goes on from its start without a
+    seam: what crosses one end is drawn at the other end too."""
     rnd, spots = Random("band"), []
-    for low, high, count in ((46, 68, 340), (54, LONGEST, 480)):  # two rows, as long and as close as the collar's
+    for low, high, count in ((46, 68, 907), (54, LONGEST, 1280)):  # two rows, as long and as close as the collar's
         for k in range(count):
             long = rnd.uniform(low, high)
-            spots.append(((k + rnd.uniform(-.3, .3)) * TILE / count, rnd.uniform(-9, 0), rnd.uniform(-.36, .36) * long, long))
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {TILE} {DROP}" width="{TILE}" height="{DROP}">'
-            f'<g id="strip">{fringe("band", spots, 6, 10)}</g><use href="#strip" x="-{TILE}"/><use href="#strip" x="{TILE}"/></svg>')
+            spots.append(((k + rnd.uniform(-.3, .3)) * LONG / count, rnd.uniform(-9, 0), rnd.uniform(-.36, .36) * long, long))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {LONG} {DROP}" width="{LONG}" height="{DROP}">'
+            f'<g id="strip">{fringe("band", spots, 6, 10, step=14, dry=0)}</g><use href="#strip" x="-{LONG}"/><use href="#strip" x="{LONG}"/></svg>')
 
+
+@lru_cache(maxsize=1)
+def style():
+    """The style sheet's address, which changes with its content, so no browser keeps an old one."""
+    return "/a/style.css?" + hashlib.sha256((DATA / "frame_a.css").read_bytes()).hexdigest()[:8]
+
+
+# --- pieces
 
 def day(text):
     """2027-03-25 as 25 March 2027. Takes a full timestamp too."""
     found = dt.date.fromisoformat(text[:10])
     return f"{found.day} {found:%B %Y}"
+
+
+def moment(text, seconds=False, zone=" UTC"):
+    return f'<time datetime="{e(text)}">{day(text)}, {e(text[11:19 if seconds else 16])}{zone}</time>'
+
+
+def link(url, words):
+    return f'<a href="{e(url)}" rel="nofollow">{e(words)}</a>'
+
+
+def quoted(text):
+    return f"“{e(text)}”"
+
+
+def source(row):
+    """Where a store's sentence stands: the store's page, when it was read, and the agent's own copy of the place."""
+    seen = f' <a href="{e(page.proof(row))}">See it where the agent read it</a>' if row.get("on_show", True) else ""
+    return f'{link(row["url"], "The store\'s page")}, read {moment(row["fetched"])}.{seen}'
+
+
+def told_by(a):
+    """Where a person's account stands."""
+    points = f', {a["points"]} point{"" if a["points"] == 1 else "s"}' if a["points"] is not None else ""
+    return f'{link(a["url"], a["where"])}{", " + day(a["date"]) if a["date"] else ""}{points} when read on {day(a["seen"])}'
+
+
+def listed(columns, rows, named=True, kind="list"):
+    """Several things of one kind. On a narrow screen the style turns each row into a block: the first cell heads it
+    when it names the row, and the label in each other cell comes on show."""
+    head = "".join(f'<th scope="col">{name}</th>' for name in columns)
+    cell = lambda k, x: f'<td class="name">{x}</td>' if named and not k else f"<td><b>{columns[k]}</b> {x}</td>" if x else "<td></td>"
+    body = "".join("<tr>" + "".join(cell(k, x) for k, x in enumerate(row)) + "</tr>" for row in rows)
+    return f'<table class="{kind}"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+
+
+def record(rows):
+    """One thing, a field a row. A row is (name, value) or (name, value, id)."""
+    body = "".join(f'<tr{f" id={chr(34)}{row[2]}{chr(34)}" if row[2:] else ""}><th scope="row">{row[0]}</th><td>{row[1]}</td></tr>' for row in rows)
+    return f'<table class="record"><tbody>{body}</tbody></table>'
+
+
+def button(words, main=False):
+    return f'<button class="{"button" if main else "button outline"}">{e(words)}</button>'
+
+
+def form(action, inside, words, main=False, files=False):
+    kind = ' enctype="multipart/form-data"' if files else ""
+    return f'<form method="post" action="{e(action)}"{kind}>{inside}<p class="row">{button(words, main)}</p></form>'
+
+
+def notice(text, more=""):
+    """What the service answered to the last form."""
+    if not text:
+        return ""
+    return f'<p role="status"{"" if text in (KEPT, RESET, MORE) else " class={0}refusal{0}".format(chr(34))}>{e(text)}{more}</p>'
 
 
 def status(g):
@@ -58,16 +130,53 @@ def status(g):
     return {"undecided": "In custody", "kept": "Kept"}[g["state"]]
 
 
+def facts(g=None, bought=False):
+    """The fields of the plain page, with the giver named as in the tables."""
+    return page.facts(g, bought).replace("<label>From ", "<label>Given by ")
+
+
+def occasion(o):
+    return f'{e(o["name"])}, {day(o["date"])}' if o else "no occasion recorded"
+
+
+def render(host, title, body, here=None):
+    """The frame of every page. `here` is None on the home page, which has no side navigation."""
+    name = e(config.PRODUCT_NAME)
+    if here is not None:
+        side = "".join(f'<li><a href="{to}"{" aria-current={0}page{0}".format(chr(34)) if to == here else ""}>{words}</a></li>' for to, words in SIDE)
+        body = f'<div class="columns"><nav class="side"><ul>{side}</ul></nav><main>{body}</main></div>'
+    else:
+        body = f"<main>{body}</main>"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{f"{e(title)} | " if title else ""}{name}</title><link rel="stylesheet" href="/sweater.css"><link rel="stylesheet" href="{style()}"></head><body>
+<div class="band"><p>Not a government website. The household on this page is invented.</p></div>
+<div class="tinsel" aria-hidden="true"></div>
+{body}
+<footer class="who">
+<p class="where">{e(host)}</p>
+<p class="what">An unofficial program, run by one agent on a Fly.io Sprite.</p>
+<ul>{"".join(f'<li><a href="{to}">{words}</a></li>' for to, words in FOOT)}</ul>
+</footer></body></html>"""
+
+
+# --- home
+
+DOCKET = ("Case", "Gift", "Given by", "Store", "Status", "Last day to return")
+
+
 def docket(gifts):
-    """One table. On a narrow screen the style turns each row into a card, and the label in each cell comes on show."""
+    """On a narrow screen the name heads each block. The case number then stands after it, so that it is read there too."""
+    if not gifts:
+        return "<p>No gifts on file.</p>"
     rows = []
     for g in sorted(gifts, key=lambda g: (g["last_day"] is None, (g["last_day"] or {}).get("day"), g["id"])):
-        cells = (f'{g["id"]:04d}', f'<a href="/gift/{g["id"]}">{e(g["item"])}</a>', e(g["giver"]["name"]), e(g["store"] or "store unknown"),
-                 e(status(g)), day(g["last_day"]["day"]) if g["last_day"] else "")
-        rows.append("<tr>" + "".join(f"<td>{cell}</td>" if name == "Gift" else f"<td><b>{name}</b> {cell}</td>"
-                                     for name, cell in zip(COLUMNS, cells)) + "</tr>")
-    head = "".join(f'<th scope="col">{name}</th>' for name in COLUMNS)
-    return f'<table class="docket"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+        case = f'{g["id"]:04d}'
+        rest = (e(g["giver"]["name"]), e(g["store"] or "store unknown"), e(status(g)), day(g["last_day"]["day"]) if g["last_day"] else SILENT)
+        rows.append(f'<tr><td class="wide">{case}</td><td class="name"><a href="/gift/{g["id"]}">{e(g["item"])}</a>'
+                    f'<span class="narrow"><b>Case</b> {case}</span></td>'
+                    + "".join(f"<td><b>{name}</b> {cell}</td>" for name, cell in zip(DOCKET[2:], rest)) + "</tr>")
+    head = "".join(f'<th scope="col">{name}</th>' for name in DOCKET)
+    return f'<table class="list docket"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
 
 def check_ins(s):
@@ -78,29 +187,227 @@ def check_ins(s):
         lines.append(f'<li>{day(wake["at"])}: {e(g["item"])}.{last}</li>')
     if not lines:
         return "<p>Nothing is due.</p>"
-    return f'<p>The handler wakes itself before a gift\'s last day.</p><ul class="checkins">{"".join(lines)}</ul>'
+    return ("<p>The handler wakes itself before a gift's last day, and on the day a planned gift goes out.</p>"
+            f'<ul class="checkins">{"".join(lines)}</ul>')
 
 
-def show(s, host):
-    name = e(config.PRODUCT_NAME)
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{name}</title><link rel="stylesheet" href="/sweater.css"><link rel="stylesheet" href="/a/style.css"></head><body>
-<div class="band"><p>Not a government website. The household on this page is invented.</p></div>
-<div class="tinsel" aria-hidden="true"></div>
-<main>
-<h1>{name}</h1>
+def intake(s):
+    used = ", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for kind, x in s["limits"].items() if kind != "memo")
+    off = [words for words, on in (("the model", s["connected"]["model"]), ("Pinecone", s["connected"]["pinecone"])) if not on]
+    note = ('<textarea name="note" maxlength="2000" required aria-labelledby="tell" '
+            'placeholder="Aunt Carol gave me a waffle maker from Target and Dave from work gave me a candle"></textarea>')
+    photo = ('<p><label>The present or its gift receipt <input type="file" name="photo" '
+             'accept="image/jpeg,image/png,image/webp,image/heic,image/heif" required></label></p>'
+             '<p><label>Anything to add <input name="note" maxlength="160"></label></p><p>You check every field before the gift is added.</p>')
+    return f"""<h2 id="new">Open a new case</h2>
+<h3 id="tell">Tell it in your own words</h3>
+{form("/note", note, "Read the note", main=True)}
+<h3>Or send a photo</h3>
+{form("/photo", photo, "Read the photo", files=True)}
+<h3 id="typed">Or fill in the form</h3>
+{form("/gift", facts(), "Add to the file", main=True)}{page.store_names(s)}
+<p>Used today: {e(used)}.</p>
+<p id="reset">The household on this page is invented. Anyone can write to it, and anyone can put it back as it was.</p>
+{form("/reset", "", "Reset the household")}
+{f'<p class="refusal">Not connected yet: {e(", ".join(off))}.</p>' if off else ""}"""
+
+
+def home(s, message="", offer_form=False):
+    woke = "".join(f'<li>{moment(j["at"])}: {e(j["text"])}</li>' for j in s["journal"])
+    return "", f"""
+<h1>{e(config.PRODUCT_NAME)}</h1>
+{notice(message, page.TYPED if offer_form else "")}
 <p class="intro">A protection program for gifts you did not want. Each one gets a case file, then a way back to the store that leaves the giver out, or a new home outside the giver's circles.</p>
 <h2>The handler's sweater</h2>
 <p>Every gift in custody is pinned to it. When a gift is returned or rehomed, the pin comes off and the thread stays.</p>
 <div class="sweater">{drawing(s["gifts"])}</div>
-<h2>Gifts on file</h2>
+<p class="act"><a class="button" href="#new">Open a new case</a></p>
+<h2 id="gifts">Gifts on file</h2>
 {docket(s["gifts"])}
+{intake(s)}
 <h2>Next check-ins</h2>
 {check_ins(s)}
-<p class="act"><a class="button" href="/#add">Open a new case</a></p>
-</main>
-<footer class="who">
-<p class="where">{e(host)}</p>
-<p class="what">An unofficial program, run by one agent on a Fly.io Sprite.</p>
-<ul><li><a href="/">The plain page</a></li><li><a href="/evidence.txt">Store sentences on file</a></li><li><a href="/state.json">State as JSON</a></li></ul>
-</footer></body></html>"""
+{f'<h2>What woke it</h2><ul class="checkins">{woke}</ul>' if woke else ""}"""
+
+
+# --- one gift
+
+SAYS = "The store's page says"
+
+
+def routes(b):
+    """The sentences about the money, sorted by whether the giver is in them."""
+    out = []
+    if b["quiet"]:
+        out.append("<h3>Routes that leave the giver out of the money</h3>" + listed(("Route", SAYS, "Source"), [
+            (f'{e("Take it back " + r["way"] if r["way"] else "Return it")}. The refund reaches you.', quoted(r["sentence"]), source(r)) for r in b["quiet"]]))
+    if b["loud"]:
+        words = {"giver": "The money goes to the giver", "either": "The money can go to either of you; ask for the gift card"}
+        out.append("<h3>Ways to stay away from</h3>" + listed(("Route", SAYS, "Source"), [
+            (f'{e(words[r["to"]] + (" " + r["way"] if r["way"] and r["to"] == "giver" else ""))}{", and the store tells them" if r["tells"] else ""}.',
+             quoted(r["sentence"]), source(r)) for r in b["loud"]]))
+    return "".join(out)
+
+
+def answers(b):
+    rows = []
+    for topic, label in rules.TOPICS.items():
+        for c in (c for c in b["claims"] if c["topic"] == topic):
+            doubt = f'<br>It can\'t be told from the sentence whether this covers the gift. {e(c["why"])}' if c["covers"] == "unsure" else ""
+            rows.append((label, quoted(c["sentence"]) + doubt if c["sentence"] else e(c["statement"]), source(c) if c["sentence"] else ""))
+    out = ["<h3>What the store's page says</h3>", listed(("Question", SAYS, "Source"), rows)]
+    if b["other_goods"]:
+        n, why = len(b["other_goods"]), " ".join(dict.fromkeys(b["other_goods"]))
+        out.append(f'<p>{n} more {"sentence gives a day" if n == 1 else "sentences give days"} for other goods. {e(why)}</p>')
+    out.append(f'<p>Sentences picked by {e(b["reader"])}, then found again word for word in the page.</p>')
+    if b["limited"]:
+        out.append(f'<p class="refusal">{e(b["limited"])} Until then word patterns pick the sentences.</p>')
+    return "".join(out)
+
+
+def way_back(b):
+    if not b:
+        return "<p>Not worked out yet.</p>"
+    if not b["store"]:
+        return "<p>You haven't said which store it came from.</p>"
+    if b["store"] not in rules.STORES:
+        return f'<p>{e(b["store"])} isn\'t on the list of stores this agent reads.</p>'
+    out = [routes(b)]
+    if b["read"]:
+        out.append(answers(b))
+    else:
+        why = "".join(f'<li>{link(u["url"], u["url"])}: {e(u["why"])}</li>' for u in b["unread"])
+        out.append(f"<p>This Sprite could not read the store's page.</p><ul>{why}</ul>")
+        if b["earlier"]:
+            c = b["earlier"]
+            out.append('<h3>An earlier capture</h3><p>Copied on another machine. The page may have changed since.</p>' + listed(
+                ("Sentence", "Source and date"), [(quoted(x), f'{link(c["url"], "The store\'s page")}, copied {moment(c["captured"])}') for x in c["sentences"]], named=False))
+    if b["accounts"]:
+        out.append("<h3>What people report</h3><p>One person's account each. None of these is the store's rule.</p>"
+                   + listed(("Sentence", "Source and date"), [(quoted(a["quote"]), told_by(a)) for a in b["accounts"]], named=False))
+    return "".join(out)
+
+
+def new_home(g):
+    on, rows = g["way_on"], []
+    for p in on["people"]:
+        inside = "" if p["occasion"] else '<p><label>Day <input type="date" name="day" required></label></p>'
+        plan = form(f'/gift/{g["id"]}/plan', f'<input type="hidden" name="person" value="{p["id"]}">{inside}', f'Plan it for {p["name"]}') if g["open"] else ""
+        rows.append((e(p["name"]), e(p["likes"]), occasion(p["occasion"]), *([plan] if g["open"] else [])))
+    columns = ("Person", "Likes", "Next occasion", *(["Plan"] if g["open"] else []))
+    out = ["<p>People outside the giver's circles, ordered by how well the gift fits what they like.</p>",
+           listed(columns, rows, kind="list people") if rows else "<p>Nobody in the ledger is clear of the giver.</p>", f'<p>Order from: {e(on["how"])}.</p>']
+    if on["refused"]:
+        out.append("<h3>Not eligible</h3>" + listed(("Person", "Reason"), [(e(r["name"]), e(" ".join(r["why"]))) for r in on["refused"]]))
+    out.append("<h3>Before it leaves the house</h3>" + listed(
+        ("Check", "What people say", "Source"), [(e(r["about"]), quoted(r["quote"]), told_by(r)) for r in on["reminders"]]))
+    return "".join(out)
+
+
+def close(g, s):
+    here = f'/gift/{g["id"]}'
+    people = page.options([p for p in s["people"] if p["id"] != g["giver"]["id"]], "choose")
+    decide = lambda state, words, main: (f'<form method="post" action="{here}/decide"><input type="hidden" name="state" value="{state}">{button(words, main)}</form>')
+    return "".join((
+        form(f"{here}/work", "", "Work it out again"),
+        form(f"{here}/day", '<p><label>Last day, if you know better <input type="date" name="day" required></label></p>', "Set the last day"),
+        f'<div class="row">{decide("returned", "I returned it", True)}{decide("kept", "I\'m keeping it", False)}</div>',
+        form(f"{here}/give", f'<p><label>Given to <select name="person" required>{people}</select></label></p>'
+             '<p><label><input type="checkbox" name="already" value="1"> It has already happened</label></p>', "I gave it away"),
+        form(f"{here}/file", '<p><label>Photo or paperwork <input type="file" name="file" accept="image/*,application/pdf" required></label></p>',
+             "Keep it with the gift", files=True)))
+
+
+def last_day(g):
+    if not g["last_day"]:
+        return SILENT
+    found = (g["way_back"] or {}).get("last_day") or {}
+    how = f'It is {found["how"]}. {found["why"]}' if g["last_day"]["from"] == "store" and found.get("sha256") else "As you told it."
+    return f'{day(g["last_day"]["day"])}<br>{e(how)}'
+
+
+def gift(g, s, message=""):
+    note = g["thank_you"]
+    out = [f'<h1>{e(g["item"])}</h1>{notice(message)}', record((
+        ("Case", f'{g["id"]:04d}'), ("Given by", e(g["giver"]["name"])),
+        ("Received", day(g["received"]) + (f', bought {day(g["bought"])}' if g["bought"] else "")), ("Store", e(g["store"] or "store unknown")),
+        ("Saw it opened", e(", ".join(p["name"] for p in g["present"]) or "nobody recorded")), ("What you said", quoted(g["said"]) if g["said"] else ""),
+        ("Status", e(status(g))), ("Last day to return", last_day(g), "last-day"), ("Next check-in", moment(g["wake"]["at"]) if g["wake"] else "None"))),
+        f'<h2 id="back">The way back to the store</h2>{way_back(g["way_back"])}']
+    if g["way_on"]:
+        out.append(f'<h2 id="on">A new home</h2>{new_home(g)}')
+    out.append('<h2 id="thanks">Cover story</h2><p>A thank-you note that says only what you said you liked.</p>'
+               + form(f'/gift/{g["id"]}/thanks', '<p><label>What you liked about it <input name="said" maxlength="400"></label></p>', "Draft it", main=True)
+               + (record((("Draft", e(note["note"])),)) if note else ""))
+    if g["open"]:
+        out.append(f'<h2 id="decide">Close the case</h2>{close(g, s)}')
+    if g["files"]:
+        out.append("<h2>Files</h2><ul>" + "".join(f'<li>{e(f["name"])}, kept on {e(f["place"])}</li>' for f in g["files"]) + "</ul>")
+    out.append("<h2>Case history</h2>" + listed(("When (UTC)", "What happened"), [
+        (moment(h["at"], zone=""), f'{e(h["kind"])}: {e(page._event(h["body"]))}') for h in g["history"]], named=False))
+    return g["item"], "".join(out), ""
+
+
+# --- the other pages
+
+def people(s):
+    rows = [(e(p["name"]), e(", ".join(p["circles"]) or "none recorded"), e(p["likes"]), occasion(p["next_occasion"])) for p in s["people"]]
+    fields = ('<p><label>Name <input name="name" required maxlength="60"></label></p><p><label>Circles <input name="circles" maxlength="120"></label></p>'
+              '<p><label>Likes <input name="likes" maxlength="160"></label></p><p><label>Occasion <input name="occasion" maxlength="60"></label> '
+              '<label>on <input type="date" name="date"></label></p>')
+    return "Known associates", (
+        "<h1>Known associates</h1><p>The handler never rehomes a gift inside the giver's circles.</p>"
+        + listed(("Name", "Circles", "Likes", "Next occasion"), rows) + "<h2>Add a person, or something new about one</h2>"
+        + form("/person", fields, "Save", main=True)), "/people"
+
+
+def ask(question="", hits=None, problem=""):
+    out = ["<h1>Ask the stores</h1><p>Answers are sentences copied from the stores' own pages. Nothing is reworded.</p>"
+           f'<form action="/ask"><p><label>Your question <input name="q" maxlength="200" required value="{e(question)}"></label></p>'
+           f'<p class="row">{button("Ask", True)}</p></form>']
+    if problem:
+        out.append(f'<p class="refusal" role="alert">{e(problem)}</p>')
+    elif hits:
+        out.append(listed(("Store", SAYS, "Source"), [(e(h["store"]), quoted(h["sentence"]), source(h)) for h in hits]))
+        if hits[0].get("among"):
+            out.append(f'<p>{page.order_from(hits[0]["among"])}</p>')
+    elif hits is not None:
+        out.append("<p>No store sentence is on file yet.</p>")
+    return "Ask the stores", "".join(out), "/ask"
+
+
+def evidence(found, times, size, place):
+    """One sentence the agent shows, marked in the lines around it on the store's page."""
+    before, after, cut_before, cut_after = found.excerpt(place)
+    lines = (f'“{page.CUT + " " if cut_before else ""}{e(before)}<mark id="sentence">{e(place["sentence"])}</mark>'
+             f'{e(after)}{" " + page.CUT if cut_after else ""}”').split("\n")
+    out = [f"<h1>On file: {e(found.store)}</h1>", record((
+        ("Store's page", link(found.url, found.url)), ("Read (UTC)", "<br>".join(moment(t, True, "") for t in times)),
+        ("SHA-256 of the page as fetched", e(found.sha256)), ("Size in bytes", f"{size:,}"),
+        ("Heading it stood under", e(place["heading"])), ("Excerpt", "<br>".join(x for x in lines if x.strip())))),
+        f'<p>It stands on the page {page._times(len(place["blocks"]))}. This is a short extract, and {page.CUT} marks where the page goes on. '
+        "Tags are taken out, and spaces and curly quotes are evened out.</p>"]
+    if len(place["pieces"]) > 1:
+        out.append("<p>The page's markup keeps these pieces apart. The agent joined them, in this order:</p><ol>"
+                   + "".join(f"<li>{e(p)}</li>" for p in place["pieces"]) + "</ol>")
+    if place["data"]:
+        out.append("<p>The page keeps this text as data inside a script, and a browser fills it in.</p>")
+    return f"On file: {found.store}", "".join(out), ""
+
+
+def photo(draft, s, message=""):
+    """What the model read in a photo, with every field open to correction."""
+    forms = "".join(form(f'/photo/{draft["id"]}/add', f'<input type="hidden" name="n" value="{n}">'
+                         + facts({**g, "said": draft["note"], "received": draft["at"][:10]}, bought=True), "Add it", main=True)
+                    for n, g in enumerate(draft["items"]) if g)
+    return "Check what the photo says", f"""<h1>Check what the photo says</h1>{notice(message)}
+<p>This was read in {e(draft["name"] or "your photo")}. Correct what is wrong and fill in what is missing. Nothing is added until you press the button.</p>
+{forms}{page.store_names(s)}<p><a href="/">Leave it</a></p>""", ""
+
+
+def sweater(s):
+    return "The sweater", f'<h1>The sweater</h1><div class="sweater">{drawing(s["gifts"])}</div>', ""
+
+
+def problem(title, text):
+    return title, f'<h1>{e(title)}</h1><p class="refusal" role="alert">{e(text)}</p><p><a href="/">Back to the gifts</a></p>', ""

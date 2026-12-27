@@ -2,11 +2,15 @@
 import os
 from pathlib import Path
 
-PRODUCT_NAME = "gift-exit"
+PRODUCT_NAME = "Operation Fruitcake"
+PLAIN_NAME = "gift-exit"  # what the plain pages have always been called
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("GIFT_EXIT_DATA", ROOT / "var"))
 PORT = int(os.environ.get("PORT", "8080"))
+
+# "a" serves the official form pages in frame_a.py, "plain" the ones in page.py.
+LOOK = os.environ.get("GIFT_EXIT_LOOK", "a")
 
 # Stores answer this name. It says what the client is.
 USER_AGENT = "gift-exit/0.1"
@@ -30,3 +34,7 @@ MAX_FILES = 60
 # Uses a day, counted in UTC. GIFT_EXIT_LIMIT_MODEL=300 in the environment changes one.
 DAY_LIMITS = {kind: int(os.environ.get(f"GIFT_EXIT_LIMIT_{kind.upper()}", usual))
               for kind, usual in {"note": 40, "photo": 20, "memo": 20, "model": 200}.items()}
+
+
+def name():
+    return PLAIN_NAME if LOOK == "plain" else PRODUCT_NAME

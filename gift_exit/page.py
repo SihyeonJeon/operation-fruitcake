@@ -7,7 +7,7 @@ from . import config, rules
 
 
 def shell(title, body):
-    name = e(config.PRODUCT_NAME)
+    name = e(config.PLAIN_NAME)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} | {name}</title></head>'
             f'<body><header><p><a href="/">{name}</a></p><nav><a href="/#gifts">Gifts</a> <a href="/people">People</a> '
@@ -279,12 +279,15 @@ def ask(question="", hits=None, problem=""):
                    if hits else "<p>No store sentence is on file yet.</p>")
         among = hits[0].get("among") if hits else None
         if among:  # there is none when the plain search by meaning answered
-            how = ("hybrid search and search by meaning, then Pinecone's hosted reranker," if among.get("hybrid")
-                   else "search by meaning, then Pinecone's hosted reranker," if among.get("reranked") else "hybrid search (meaning and exact words)")
-            whose = "1 store's own pages" if among["stores"] == 1 else f'{among["stores"]} stores\' own pages'
-            out.append(f'<p><small>Order from: Pinecone, {how} over {among["sentences"]} '
-                       f'sentence{"" if among["sentences"] == 1 else "s"} from {whose}.</small></p>')
+            out.append(f"<p><small>{order_from(among)}</small></p>")
     return shell("Ask the stores", "".join(out))
+
+
+def order_from(among):
+    how = ("hybrid search and search by meaning, then Pinecone's hosted reranker," if among.get("hybrid")
+           else "search by meaning, then Pinecone's hosted reranker," if among.get("reranked") else "hybrid search (meaning and exact words)")
+    whose = "1 store's own pages" if among["stores"] == 1 else f'{among["stores"]} stores\' own pages'
+    return f'Order from: Pinecone, {how} over {among["sentences"]} sentence{"" if among["sentences"] == 1 else "s"} from {whose}.'
 
 
 def problem(title, text):
