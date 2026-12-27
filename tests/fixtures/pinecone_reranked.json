@@ -1,0 +1,49 @@
+{
+ "usage": {
+  "embed_total_tokens": 11,
+  "read_units": 1,
+  "egress_bytes": 1179,
+  "rerank_units": 1
+ },
+ "result": {
+  "hits": [
+   {
+    "_id": "0e445fba4250c471858329e70d6f379b",
+    "_score": 0.001377732609398663,
+    "fields": {
+     "chunk_text": "Nintendo gift return. The last day: You have 30 days after delivery of your order to return or exchange products purchased directly from the Nintendo Store.",
+     "fetched": "2026-12-26T13:39:43Z",
+     "sentence": "You have 30 days after delivery of your order to return or exchange products purchased directly from the Nintendo Store.",
+     "store": "Nintendo",
+     "topic": "last_day",
+     "url": "https://www.nintendo.com/us/refund-return-policy/nintendo-store/"
+    }
+   },
+   {
+    "_id": "ff96bfa7454ba371a111048ce38e3d69",
+    "_score": 0.0011832796735689044,
+    "fields": {
+     "chunk_text": "REI gift return. The last day: You can return it within 30 days of purchase.",
+     "fetched": "2026-12-26T13:39:18Z",
+     "sentence": "You can return it within 30 days of purchase.",
+     "store": "REI",
+     "topic": "last_day",
+     "url": "https://www.rei.com/help/returns"
+    }
+   },
+   {
+    "_id": "c427557ff1f3901e90f03e7638923be6",
+    "_score": 0.0003711854515131563,
+    "fields": {
+     "chunk_text": "REI gift return. The last day: Non-members have 90 days to return all eligible purchases.",
+     "fetched": "2026-12-26T13:39:18Z",
+     "sentence": "Non-members have 90 days to return all eligible purchases.",
+     "store": "REI",
+     "topic": "last_day",
+     "url": "https://www.rei.com/help/returns"
+    }
+   }
+  ]
+ },
+ "namespace": "stores"
+}

@@ -7,7 +7,7 @@ from . import circles, config, rules, tasks, wake
 from .gateway import Gateway, GatewayError
 from .limits import LimitReached, Limits
 from .pages import Library
-from .partners import DiskFiles, Ears, HybridMemory, Model, files_for, sentence_id
+from .partners import DiskFiles, Ears, Model, RerankedMemory, files_for, sentence_id
 from .records import DECIDED, Records, key, now, stamp
 
 
@@ -23,7 +23,7 @@ class Agent:
         self.library = library or Library(self.records)
         self.limits = Limits(self.records)
         self.model = model or Model(self.gateway, limits=self.limits, records=self.records)
-        self.memory = memory or HybridMemory(self.gateway)
+        self.memory = memory or RerankedMemory(self.gateway)
         self.ears = ears or Ears(self.gateway)
         self.waker = waker or wake.Waker(self.records)
         self.disk = disk or DiskFiles()

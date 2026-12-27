@@ -139,6 +139,44 @@ class HybridMemory(Memory):
         return hits
 
 
+class RerankedMemory(HybridMemory):
+    """What the agent uses. The search by meaning finds the twenty sentences nearest a question and a reranker Pinecone
+    hosts puts them in order, in one request. Its score is the "match" on the page. Of the ways tried on 29 questions this
+    one put the expected sentence first most often. The free plan allows 500 of these a month; once they are used up, or
+    when the reranker doesn't answer, the order is that of the search by meaning. The document index gives the count."""
+
+    RERANKER, NEAREST = "bge-reranker-v2-m3", 20
+
+    def search(self, space, words, top=5, where=None):
+        if space == "stores" and not where:
+            try:
+                hits = self._reranked(words, top)
+                if hits:
+                    return hits
+            except NotConnected:
+                raise
+            except (GatewayError, KeyError, TypeError, ValueError):
+                pass
+        return Memory.search(self, space, words, top, where)
+
+    def _reranked(self, words, top):
+        self.prepare()
+        found = self._call("POST", f"indexes/{self.index}/records/namespaces/stores/search", {
+            "query": {"inputs": {"text": words}, "top_k": max(top, self.NEAREST)},
+            "rerank": {"model": self.RERANKER, "top_n": top, "rank_fields": ["chunk_text"], "parameters": {"truncate": "END"}}})
+        if not found["usage"].get("rerank_units"):
+            raise ValueError("not reranked")
+        hits = [{"id": h["_id"], "score": round(h["_score"], 4), **h["fields"]} for h in found["result"]["hits"]]
+        try:
+            filed = self.on_file()
+        except (GatewayError, KeyError, TypeError, ValueError):
+            filed = {}
+        if filed:
+            among = {"sentences": sum(filed.values()), "stores": len(filed), "reranked": True}
+            hits = [{**h, "among": among} for h in hits]
+        return hits
+
+
 def sentence_id(store, text):
     return hashlib.sha256(f"{store}\n{text}".encode()).hexdigest()[:32]
 

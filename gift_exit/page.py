@@ -278,9 +278,10 @@ def ask(question="", hits=None, problem=""):
         out.append("<ol>" + "".join(f'<li><p>{e(h["store"])} (match {h["score"]:.2f})</p>{cite(h)}</li>' for h in hits) + "</ol>"
                    if hits else "<p>No store sentence is on file yet.</p>")
         among = hits[0].get("among") if hits else None
-        if among:  # one search by meaning and by words answered
+        if among:  # neither is so when the plain search by meaning answered
+            how = "search by meaning, then Pinecone's hosted reranker," if among.get("reranked") else "hybrid search (meaning and exact words)"
             whose = "1 store's own pages" if among["stores"] == 1 else f'{among["stores"]} stores\' own pages'
-            out.append(f'<p><small>Order from: Pinecone, hybrid search (meaning and exact words) over {among["sentences"]} '
+            out.append(f'<p><small>Order from: Pinecone, {how} over {among["sentences"]} '
                        f'sentence{"" if among["sentences"] == 1 else "s"} from {whose}.</small></p>')
     return shell("Ask the stores", "".join(out))
 
