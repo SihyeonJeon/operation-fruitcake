@@ -30,7 +30,7 @@ main .intro { font-size: 22.08px; line-height: 37.536px; margin: 22.08px 0; }
 .docket a { color: var(--link); text-decoration: underline; }
 .docket a:hover { color: var(--text); background: rgba(0, 0, 0, .05); }
 
-.checkins { margin: 16px 0 0; padding-left: 1.25em; max-width: 700px; }
+.checkins { box-sizing: border-box; margin: 16px 0 0; padding-left: 1.25em; max-width: 700px; }
 .checkins li { font-size: 16px; line-height: 25.6px; margin: 0 0 4.24px; }
 
 main .act { margin: 48px 0 0; }
