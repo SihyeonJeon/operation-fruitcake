@@ -1,4 +1,5 @@
-"""After a sleep: the second try on the gateway's 502, the warm-up beside a request, and the store kept in the way back."""
+"""After a sleep: the second try on the gateway's 502, the warm-up beside a request, the calls that wait for it, and the store
+kept in the way back."""
 import contextlib
 import io
 import threading
@@ -162,6 +163,97 @@ class Beside(unittest.TestCase):
         self.assertEqual(self.journal(2)[1:], ["gateway: warm-up after 300 s idle: GatewayError"])
 
 
+class Clock:
+    """Stands where the gateway's `time` does. Its sleep moves the clock and returns at once."""
+
+    def __init__(self):
+        self.at, self.then = 500.0, lambda: None
+
+    def monotonic(self):
+        return self.at
+
+    def sleep(self, seconds):
+        self.at += seconds
+        self.then()
+
+
+class Waits(unittest.TestCase):
+    """A warm-up starts at second 0 and ends at `ends`; the times are those at which HTTP is reached."""
+
+    def setUp(self):
+        self.clock, self.sent_at = Clock(), []
+        self.line = Line(*[(200, b"{}")] * 9)
+        self.gateway = Gateway(self.send)
+        each = mock.patch("gift_exit.gateway.time", self.clock)
+        each.start()
+        self.addCleanup(each.stop)
+
+    def send(self, method, url, *a, **k):
+        if not url.endswith("/list"):
+            self.sent_at.append(round(self.clock.at - 500, 2))
+        return self.line(method, url, *a, **k)
+
+    def warm_up(self, ends):
+        self.gateway.warming(mock.Mock(is_alive=lambda: self.clock.at < 500 + ends))
+
+    def call(self, at=0.0, path="indexes/x/documents/list?key=hidden"):
+        """When the call went out, and what the journal got."""
+        self.clock.at = 500 + at
+        _, out = said(lambda: self.gateway.call("pinecone", "POST", path, {"query": "private words"}))
+        return self.sent_at.pop(), out
+
+    def test_it_goes_out_when_the_warm_up_has_finished(self):
+        self.warm_up(ends=2.4)
+        at, out = self.call(0.2)
+        self.assertAlmostEqual(at, 2.4, delta=0.051)
+        self.assertEqual(out, "gateway: pinecone POST indexes/x/documents/list waited 2.2 s for the warm-up\n")
+
+    def test_it_also_waits_until_a_second_and_a_half_have_passed(self):
+        self.warm_up(ends=0.3)
+        self.assertEqual(self.call(), (1.5, "gateway: pinecone POST indexes/x/documents/list waited 1.5 s for the warm-up\n"))
+        self.assertEqual(self.call(1.0), (1.5, "gateway: pinecone POST indexes/x/documents/list waited 0.5 s for the warm-up\n"))
+
+    def test_the_wait_ends_at_10_seconds(self):
+        self.warm_up(ends=100)
+        self.assertEqual(self.call(), (10.0, "gateway: pinecone POST indexes/x/documents/list waited 10.0 s for the warm-up\n"))
+
+    def test_at_once_when_none_runs_and_a_second_and_a_half_have_passed(self):
+        self.assertEqual(self.call(), (0.0, ""))  # none since the start
+        self.warm_up(ends=0.3)
+        self.assertEqual(self.call(1.5), (1.5, ""))
+        self.assertEqual(self.call(40), (40.0, ""))
+
+    def test_the_service_s_own_warm_up_goes_out_at_once_and_a_question_waits_for_it(self):
+        """The service's warm-up on its own thread, held in HTTP until the question's call has slept for three seconds."""
+        inside, go, warm = threading.Event(), threading.Event(), app.WarmUp()
+        app.AGENT = agent()
+        app.AGENT.gateway = self.gateway
+        plain = self.gateway.send
+
+        def held(method, url, *a, **k):
+            answer = plain(method, url, *a, **k)
+            if url.endswith("/indexes"):
+                inside.set()
+                go.wait(10)
+            return answer
+
+        def then():
+            if self.clock.at >= 503:
+                go.set()
+                self.gateway.warm_up[0].join(10)
+        self.gateway.send, self.clock.then = held, then
+        self.addCleanup(go.set)
+
+        def work():
+            warm.arrived()
+            self.assertTrue(inside.wait(10))
+            self.assertEqual(self.sent_at, [0.0])
+            self.gateway.call("pinecone", "POST", "rerank")
+        _, out = said(work)
+        self.assertEqual(self.sent_at, [0.0, 3.0])
+        self.assertEqual(out, "gateway: warm-up at start: ok\ngateway: pinecone POST rerank waited 3.0 s for the warm-up\n")
+
+
 class WayBack(unittest.TestCase):
     def ask(self, question):
         sent = Merging()
@@ -175,6 +267,17 @@ class WayBack(unittest.TestCase):
 
     def test_no_store_named_no_filter(self):
         self.assertEqual(self.ask("who hears of it"), (["Target", "Best Buy", "Macy's"], None))
+
+    def test_a_named_store_without_a_sentence_is_searched_for_once_more_without_the_filter(self):
+        for broken in ("documents/list",), ():
+            sent = Merging()
+            memory = filled(sent, *TWO)
+            sent.broken = broken
+            if not broken:
+                memory.count = mock.Mock(start=lambda: False)
+            hits, _ = said(lambda: memory.search("stores", "and at Costco", 12))
+            self.assertEqual([h["store"] for h in hits], ["Target", "Best Buy"])
+            self.assertEqual([a["query"].get("filter") for a in sent.asked(DENSE)], [{"store": {"$in": ["Costco"]}}, None])
 
     def test_the_daily_limit_keeps_it_too(self):
         sent = Merging()

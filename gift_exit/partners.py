@@ -203,7 +203,10 @@ class RerankedMemory(HybridMemory):
                 said = " ".join(str(error).replace(words, "(the question)").split())[:200]
                 print(f"ask: reranker not used: {type(error).__name__}: {said}", file=sys.stderr, flush=True)
             named = rules.stores_in(words, rules.STORES)  # the count from the document index may be what failed
-            where = {"store": {"$in": named}} if named else None
+            if named:
+                hits = Memory.search(self, space, words, top, {"store": {"$in": named}})
+                if hits:
+                    return hits
         return Memory.search(self, space, words, top, where)
 
     def _counted(self, words, top):

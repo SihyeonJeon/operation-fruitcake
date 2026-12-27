@@ -11,9 +11,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from tests.support import STORE_PAGE, agent, page
-from gift_exit import app, rules, seed, view
+from gift_exit import app, records, rules, seed, view
 
 HM = "Merchandise being returned with an H&M gift receipt or purchased with an H&M gift card will be issued a refund in the form of a merchandise credit."
 
@@ -56,7 +57,8 @@ class Served(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         app.AGENT = agent()
-        seed.plant(app.AGENT)
+        with mock.patch.object(records, "now", return_value=records.now()):  # every page is read in the same second
+            seed.plant(app.AGENT)
         cls.server = app.Server(("127.0.0.1", 0), app.Handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.at = f"http://127.0.0.1:{cls.server.server_port}"

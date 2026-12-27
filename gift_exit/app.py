@@ -21,7 +21,8 @@ WRITING = threading.Lock()
 
 
 class WarmUp:
-    """One small call through the gateway when a request arrives after a pause, beside the answer to that request."""
+    """One small call through the gateway when a request arrives after a pause, beside the answer to that request.
+    The gateway holds other calls back until it has finished."""
 
     PAUSE = 60
 
@@ -35,7 +36,9 @@ class WarmUp:
             if self.running or (idle is not None and idle <= self.PAUSE):
                 return
             self.running = True
-        threading.Thread(target=self.run, args=(idle,), daemon=True).start()
+            thread = threading.Thread(target=self.run, args=(idle,), daemon=True)
+            AGENT.gateway.warming(thread)
+        thread.start()
 
     def run(self, idle):
         try:

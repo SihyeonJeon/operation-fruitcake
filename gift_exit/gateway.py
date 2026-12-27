@@ -1,6 +1,7 @@
 """The Sprites gateway. Keys stay on its side; this side knows a provider and a connection ID."""
 import json
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -32,9 +33,37 @@ def http(method, url, body=None, headers=None, timeout=125):
 
 
 class Gateway:
+    # A question sent beside the warm-up got the 502 above after about 15 s, two times out of two on 2026-12-27.
+    # One sent after the warm-up had finished got none, also two out of two.
+    SETTLED, LONGEST, STEP = 1.5, 10.0, 0.05
+
     def __init__(self, send=http):
         self.send = send
         self.found, self.found_at = {}, 0
+        self.warm_up = None  # the last warm-up: (its thread, when it started)
+
+    def warming(self, thread):
+        """Called just before `thread` starts, so that no call made beside it can miss it."""
+        self.warm_up = thread, time.monotonic()
+
+    def settle(self, provider, method, path):
+        """Waits until the warm-up has finished and `SETTLED` seconds have passed since it started, for `LONGEST` seconds
+        at most. The warm-up's own call doesn't wait."""
+        began = at = time.monotonic()
+        while at - began < self.LONGEST and self.warm_up:
+            thread, started = self.warm_up
+            if thread is threading.current_thread():
+                return
+            left = began + self.LONGEST - at
+            if not thread.is_alive():
+                left = min(left, started + self.SETTLED - at)
+            if left <= 0:
+                break
+            time.sleep(min(self.STEP, left))
+            at = time.monotonic()
+        if at > began:
+            print(f"gateway: {provider} {method} {path.partition('?')[0]} waited {at - began:.1f} s for the warm-up",
+                  file=sys.stderr, flush=True)
 
     def connections(self):
         """{provider: connection ID}, as granted to this Sprite right now. A new connector is
@@ -50,6 +79,7 @@ class Gateway:
         return self.found
 
     def call(self, provider, method, path, body=None, content_type="application/json", headers=None, raw=False):
+        self.settle(provider, method, path)
         connection = self.connections().get(provider)
         if not connection:
             raise NotConnected(f"The {provider} connector is not granted to this Sprite.")

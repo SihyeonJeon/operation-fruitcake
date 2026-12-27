@@ -52,8 +52,9 @@ written down before each way ran. All three put an expected sentence first on 30
 question that names a store with another store's sentence. The served way and search by meaning within the named store had no such case.
 
 The Starter plan allows 500 rerank requests a month and the page is public, so the first 40 questions of a day (UTC) are reranked. After
-those, or when a search or the reranker doesn't answer, the page shows the order of the search by meaning over all stores, without the "Order from"
-line, and the journal (`journalctl -u gift-exit`) says why.
+those, or when a search or the reranker doesn't answer, the page shows the order of the search by meaning, without the "Order from"
+line, and the journal (`journalctl -u gift-exit`) says why. A store named in the question limits this search too. When that store has no
+sentence on file, the search covers all stores.
 
 Each document holds the sentence, its store, topic, address, time of the fetch and the SHA-256 of the page. The number of sentences and
 stores on the page is counted there.
@@ -86,8 +87,9 @@ finds each one a place.
 | Deepgram connector | Turns a voice memo into a note |
 | Box connector | Keeps photos and paperwork. Without it they stay on the Sprite's disk |
 
-The agent asks the gateway which connectors it has been granted and uses those. The first call after a sleep can answer 502 and
-is sent once more. The live page lists the ones that are
+The agent asks the gateway which connectors it has been granted and uses those. A call sent in the first moments
+after a sleep can answer 502. It is sent once more, and calls wait for the warm-up, a small call made when a request arrives after a
+pause. The live page lists the ones that are
 not connected. Without a model, presents are entered in a form, word patterns pick the store sentences, and Pinecone
 ranks the people.
 

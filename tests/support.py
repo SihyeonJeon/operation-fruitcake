@@ -63,4 +63,5 @@ def agent(granted=(), answers=None, body=STORE_PAGE, status=200):
     made = Agent(records, Gateway(sent), Library(records, lambda url: (status, body, "")),
                  waker=Waker(records, FakeSchedule()))
     made.sent = sent
+    made.gateway.SETTLED = 0  # a call beside a warm-up waits for its end only, so no test sleeps for a second and a half
     return made
