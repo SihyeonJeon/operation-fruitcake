@@ -1,0 +1,64 @@
+{
+ "matches": [
+  {
+   "_id": "p3",
+   "_score": 0.032786883,
+   "_clauses": [
+    {
+     "rank": 1,
+     "score": 0.35544738
+    },
+    {
+     "rank": 1,
+     "score": 2.211198
+    }
+   ],
+   "fetched": "2026-12-27T00:00:00Z",
+   "sentence": "Bring the packing slip to any shop.",
+   "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+   "store": "Beta",
+   "topic": "proof",
+   "url": "https://b.example/r"
+  },
+  {
+   "_id": "p1",
+   "_score": 0.016129032,
+   "_clauses": [
+    {
+     "rank": 2,
+     "score": 0.11588779
+    },
+    null
+   ],
+   "fetched": "2026-12-27T00:00:00Z",
+   "sentence": "With a gift receipt we refund the recipient on a gift card.",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "store": "Alpha",
+   "topic": "money",
+   "url": "https://a.example/r"
+  },
+  {
+   "_id": "p2",
+   "_score": 0.015873017,
+   "_clauses": [
+    {
+     "rank": 3,
+     "score": 0.10323766
+    },
+    null
+   ],
+   "fetched": "2026-12-27T00:00:00Z",
+   "sentence": "Items can be sent back within 45 days of delivery.",
+   "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+   "store": "Beta",
+   "topic": "last_day",
+   "url": "https://b.example/r"
+  }
+ ],
+ "namespace": "probe",
+ "usage": {
+  "read_units": 1,
+  "egress_bytes": 826,
+  "embed_total_tokens": 8
+ }
+}

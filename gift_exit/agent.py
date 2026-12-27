@@ -7,7 +7,7 @@ from . import circles, config, rules, tasks, wake
 from .gateway import Gateway, GatewayError
 from .limits import LimitReached, Limits
 from .pages import Library
-from .partners import DiskFiles, Ears, Memory, Model, files_for, sentence_id
+from .partners import DiskFiles, Ears, HybridMemory, Model, files_for, sentence_id
 from .records import DECIDED, Records, key, now, stamp
 
 
@@ -23,7 +23,7 @@ class Agent:
         self.library = library or Library(self.records)
         self.limits = Limits(self.records)
         self.model = model or Model(self.gateway, limits=self.limits, records=self.records)
-        self.memory = memory or Memory(self.gateway)
+        self.memory = memory or HybridMemory(self.gateway)
         self.ears = ears or Ears(self.gateway)
         self.waker = waker or wake.Waker(self.records)
         self.disk = disk or DiskFiles()
@@ -210,7 +210,7 @@ class Agent:
             if c.sentence:
                 rows[sentence_id(store, c.sentence)] = {
                     "chunk_text": f"{store} gift return. {rules.TOPICS[c.topic]}: {c.sentence}",
-                    "store": store, "topic": c.topic, "sentence": c.sentence, "url": c.url, "fetched": c.fetched}
+                    "store": store, "topic": c.topic, "sentence": c.sentence, "url": c.url, "fetched": c.fetched, "sha256": c.sha256}
         fresh = [{"_id": id, **row} for id, row in rows.items() if (id, row["fetched"]) not in self.stored]
         try:
             if fresh:
@@ -221,13 +221,14 @@ class Agent:
         return ""
 
     def ask_stores(self, question, top=3):
-        """The stores' sentences nearest a question. Each hit is looked up again in the saved page."""
+        """The stores' sentences nearest a question. Each hit is looked up again in the saved page. A sentence a
+        store has since taken off its page fails that, so more are asked for than are shown."""
         hits = []
-        for hit in self.memory.search("stores", question, top):
+        for hit in self.memory.search("stores", question, top * 4):
             page = self.library.saved(hit["url"])
             if page and page.find(hit["sentence"]):
                 hits.append({**hit, "fetched": page.fetched, "sha256": page.sha256})
-        return hits
+        return hits[:top]
 
     # someone who would like it
     def propose(self, gift):

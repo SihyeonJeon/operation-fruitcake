@@ -14,6 +14,7 @@ PAGE_MAX_AGE_HOURS = 24
 
 GATEWAY = os.environ.get("GIFT_EXIT_GATEWAY", "http://sprite.internal/v1/gateway")
 PINECONE_INDEX = "gift-exit"
+PINECONE_DOCUMENTS = "gift-exit-docs"
 MODEL_NAME = os.environ.get("GIFT_EXIT_MODEL", "").removeprefix("models/")
 
 WAKE_DAYS_BEFORE = 7

@@ -38,6 +38,17 @@ tools/check-evidence.sh https://gift-exit-cag74.sprites.app
 It fetches each store's page and prints for each sentence whether it stands there now and whether it stands in the
 Sprite's extract. A hash can only be compared when the store sends the same bytes to both machines.
 
+## Asking the stores
+
+Store sentences are documents in a Pinecone document index (Documents API, version 2026-10), each with its store, topic, address,
+time of the fetch and the SHA-256 of the page. The sentence is one field that Pinecone both embeds (`llama-text-embed-v2`) and
+indexes for full-text search. A question on `/ask` is one request: the owner's words rank the sentences by meaning and by exact words
+(BM25), and Pinecone fuses the two rankings (reciprocal rank fusion). A store named in the question becomes a filter. Every hit is then looked
+up word for word in the saved page before it is shown. "Match" is the closeness in meaning.
+
+The same sentences stay in the older index, which searches by meaning only. It answers when the document index is missing, empty or down
+(`HybridMemory` in `gift_exit/partners.py`).
+
 ## The last day
 
 One page often gives several last days, each for different goods. The agent shows a day together with the sentence it comes
@@ -61,7 +72,7 @@ finds each one a place.
 | --- | --- |
 | Sprite disk | One SQLite file with people, presents and every decision, plus the fetched pages |
 | `sprite-env automation` | One wake-up a week before the last day, or on the day a present is due to go out. Set and deleted from inside the Sprite, with no token on it |
-| Pinecone connector | Store sentences, searched in the owner's words, and people's likes, matched against a present. People are stored there as a number and what they like |
+| Pinecone connector | Store sentences, searched by meaning and by exact words in one query, and people's likes, matched against a present. People are stored there as a number and what they like |
 | Model connector (Gemini) | Reads a note, a photo of a present or its gift receipt (you check every field before it is added), and a store's pages; suggests people; drafts the thank-you |
 | Deepgram connector | Turns a voice memo into a note |
 | Box connector | Keeps photos and paperwork. Without it they stay on the Sprite's disk |
@@ -104,8 +115,14 @@ sudo cp deploy/gift-exit.service /etc/systemd/system/
 sudo systemctl enable --now gift-exit
 ```
 
-Grant the Pinecone connector to the Sprite's name in the Fly.io dashboard. For the model, grant the Gemini connector the same
-way, then name the model and restart. The agent finds the connection's ID by itself:
+Grant the Pinecone connector to the Sprite's name in the Fly.io dashboard. Once the household is planted, make the document index and fill it.
+The connector can create an index and can't delete one, so this is a step of its own:
+
+```sh
+python3 -m gift_exit.fill
+```
+
+For the model, grant the Gemini connector the same way, then name the model and restart. The agent finds the connection's ID by itself:
 
 ```sh
 echo GIFT_EXIT_MODEL=the-model-name >> /home/sprite/gift-exit/var/settings.env

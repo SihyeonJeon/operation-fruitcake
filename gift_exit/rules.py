@@ -26,8 +26,21 @@ ACCOUNTS = json.loads((DATA / "accounts.json").read_text())
 
 def store_named(text):
     """The listed store this text means, or ''."""
-    want = re.sub(r"[^a-z0-9]", "", text.casefold())
-    return next((s for s in STORES if re.sub(r"[^a-z0-9]", "", s.casefold()) == want), "")
+    return next((s for s in STORES if short(s) == short(text)), "")
+
+
+def short(store):
+    return re.sub(r"[^a-z0-9]", "", store.casefold())
+
+
+def stores_in(text, among):
+    """The stores out of `among` that a question names, however it writes the apostrophe or the "&"."""
+    found = []
+    for store in among:
+        name = re.escape(store).replace("'", "['\u2019]?").replace("\\ ", r"\s*").replace(r"\&", r"\s*(?:&|and)\s*")
+        if re.search(rf"(?<!\w){name}(?!\w)", text, re.I):
+            found.append(store)
+    return found
 
 
 @dataclass

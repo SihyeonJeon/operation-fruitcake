@@ -7,7 +7,7 @@ import re
 import time
 import uuid
 
-from . import config
+from . import config, rules
 from .gateway import Gateway, GatewayError, NotConnected
 from .records import now, stamp
 
@@ -63,6 +63,80 @@ class Memory:
         except GatewayError as error:
             if "404" not in str(error):
                 raise
+
+
+class HybridMemory(Memory):
+    """The same calls. The stores' sentences are also kept in a document index, where one search ranks them
+    by meaning (Pinecone embeds the text) and by their exact words (BM25), and fuses the two rankings.
+    Without that index, or while it doesn't answer, the search by meaning in `Memory` does the work.
+    `python3 -m gift_exit.fill` makes the index; nothing here does, as the connector can't delete one."""
+
+    def __init__(self, gateway=None, index=config.PINECONE_INDEX, documents=config.PINECONE_DOCUMENTS):
+        super().__init__(gateway, index)
+        self.documents = documents
+
+    def _docs(self, call, body):
+        return self.gateway.call("pinecone", "POST", f"indexes/{self.documents}/namespaces/stores/documents/{call}",
+                                 body, headers={"x-pinecone-api-version": "2026-10"})
+
+    def on_file(self):
+        """{store: number of sentences} in the document index, counted from the IDs it lists."""
+        names, found, page = {rules.short(s): s for s in rules.STORES}, {}, {}
+        while True:
+            answer = self._docs("list", {"limit": 100, **page})
+            for d in answer["documents"]:
+                store = names.get(d["_id"].partition("-")[0])
+                if store:
+                    found[store] = found.get(store, 0) + 1
+            token = (answer.get("pagination") or {}).get("next")
+            if not token:
+                return found
+            page = {"pagination_token": token}
+
+    def put(self, space, records):
+        super().put(space, records)
+        if space == "stores":
+            try:
+                self.put_documents(records)
+            except GatewayError as error:
+                if "answered 404" not in str(error):  # 404: there is no such index
+                    raise
+
+    def put_documents(self, records):
+        rows = [{"_id": f"{rules.short(r['store'])}-{r['_id']}",
+                 **{k: r[k] for k in ("sentence", "store", "topic", "url", "fetched", "sha256")}} for r in records]
+        for start in range(0, len(rows), 90):  # 96 is the most a request may hold when the index embeds
+            self._docs("upsert", {"documents": rows[start:start + 90]})
+
+    def search(self, space, words, top=5, where=None):
+        if space == "stores" and not where:
+            try:
+                hits = self._fused(words, top)
+                if hits:
+                    return hits
+            except NotConnected:
+                raise
+            except (GatewayError, KeyError, TypeError, ValueError):
+                pass
+        return super().search(space, words, top, where)
+
+    def _fused(self, words, top):
+        """A store named in the question limits the search to its sentences. Each hit carries what was searched
+        and, as its score, the closeness in meaning, which is the number the search by meaning gives too."""
+        filed = self.on_file()
+        named = rules.stores_in(words, filed)
+        body = {"score_by": [{"type": "embed", "fields": ["sentence"], "query": words},
+                             {"type": "text", "fields": ["sentence"], "query": words}],
+                "fusion": {"type": "rrf", "window": 1000, "include_scores": True}, "top_k": top, "include_fields": ["*"]}
+        if named:
+            body["filter"] = {"store": {"$in": named}}
+        among = {"sentences": sum(filed[s] for s in named or filed), "stores": len(named or filed)}
+        hits = []
+        for m in self._docs("search", body)["matches"] if filed else []:
+            meaning = m["_clauses"][0]
+            hits.append({**{k: v for k, v in m.items() if not k.startswith("_")}, "id": m["_id"],
+                         "score": round(meaning["score"], 4) if meaning else 0.0, "among": among})
+        return hits
 
 
 def sentence_id(store, text):
