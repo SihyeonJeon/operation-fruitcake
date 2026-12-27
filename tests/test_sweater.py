@@ -7,7 +7,7 @@ import urllib.request
 from tests.support import agent
 from gift_exit import app, seed, sweater, view
 from gift_exit.config import MAX_GIFTS
-from gift_exit.garment import HEIGHT, WIDTH, regions, silhouette
+from gift_exit.garment import BAND, DOT, GROUND, HEIGHT, SHADE, WIDTH, regions, silhouette
 from gift_exit.ink import inside
 from gift_exit.toys import LETTERS, SEEDED, edges_of, words_for_tag
 
@@ -123,6 +123,25 @@ class Drawn(unittest.TestCase):
         self.assertEqual(words_for_tag("ship in a bottle, large"), ["SHIP IN A", "BOTTLE"])
         self.assertEqual(words_for_tag("unquestionably"), ["UNQUESTION"])
         self.assertTrue(all(c in LETTERS for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
+
+    def test_the_collar_keeps_its_size_however_many_presents(self):
+        few = sweater.drawing(view.state(self.agent)["gifts"])
+        for i in range(28):
+            self.agent.file({"gifts": [{"item": f"tie rack {i}", "giver": "Ed"}]})
+        many = sweater.drawing(view.state(self.agent)["gifts"])
+        garment = lambda svg: re.search(r"(<svg[^>]+>).*(<g aria-hidden=\"true\">.*?</g><g fill)", svg, re.S).groups()
+        self.assertEqual(garment(few), garment(many))
+
+    def test_a_focused_present_has_two_lines_and_the_dark_one_stands_out(self):
+        html, _, _ = self.shown()
+        self.assertEqual((html.count('class="ring"'), html.count('class="ring outer"')), (12, 12))
+
+        def light(color):
+            parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            return sum(w * (c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for w, c in zip((.2126, .7152, .0722), parts))
+        dark = re.search(r"\.outer \{ stroke: (#\w{6}); stroke-width: 8px", sweater.STYLE).group(1)
+        for ground in (GROUND, SHADE, DOT, BAND):
+            self.assertGreaterEqual((light(ground) + .05) / (light(dark) + .05), 3, ground)
 
     def test_served_with_its_style(self):
         app.AGENT = self.agent

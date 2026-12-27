@@ -4,6 +4,8 @@ import math
 import random
 
 INK = "#030305"
+EDGE = 0.7  # how heavy the outline of a thing is, against the widths written with its parts
+HATCH = 1.6  # length of a shading stroke, against the award drawing's 1.5% to 4% of its width
 
 
 def points(spec):
@@ -88,9 +90,10 @@ def drift(rnd, count, every):
     return out
 
 
-def brush(spec, thin, thick, seed, closed=False, dry=1.0, step=0):
+def brush(spec, thin, thick, seed, closed=False, dry=1.0, step=0, taper=False):
     """A stroke whose width wanders between thin and thick, with grainy edges, bristle marks beside it and
-    slits in it where the brush ran dry. A closed shape is heavier on its lower right."""
+    slits in it where the brush ran dry. A closed shape is heavier on its lower right. A tapered stroke swells soon
+    after its start and runs out to a point."""
     rnd = random.Random(str(seed))
     step = step or max(3, min(4.4, thin * 0.6))
     line = trace(spec, closed, step)
@@ -109,7 +112,9 @@ def brush(spec, thin, thick, seed, closed=False, dry=1.0, step=0):
         nx, ny = (by - ay) / length * side, -(bx - ax) / length * side  # points outward
         weight = 0.5 * wander[i] + 0.5 * max(0, 0.6 * nx + 0.8 * ny) if closed else wander[i]
         half = (thin + (thick - thin) * min(1, weight * 1.25)) / 2
-        if not closed:
+        if taper:
+            half *= min(1, 0.4 + 2.4 * i / n) * min(1, 0.06 + 1.7 * (n - 1 - i) / n)
+        elif not closed:
             half *= min(1, 0.45 + 4 * min(i, n - 1 - i) / n)
         bite = lambda: rnd.gauss(0, 0.045) - (0.2 if rnd.random() < 0.07 * dry else 0)
         outer, inner = half * (1 + bite() + bite()), half * (1 + bite())
@@ -165,11 +170,11 @@ class Drawing:
         if edge:
             self.edges.append(trace(spec, True, 7))
         self.fill(spec, color)
-        self.line(spec, thin, thick, closed=True)
+        self.line(spec, thin * EDGE, thick * EDGE, closed=True)
 
     def cord(self, spec, color, width=6, thin=4):
         """A cord: ink underneath, color on top."""
-        self.line(spec, width + thin, width + thin * 1.6)
+        self.line(spec, width + thin * EDGE, width + thin * 1.6 * EDGE)
         self.line(spec, width - 1, width, color=color, dry=0)
 
     def hatch(self, x, y, across, down, count, slant=(0.45, -1), thin=2, thick=4):
@@ -178,7 +183,7 @@ class Drawing:
         d = []
         for k in range(count):
             t = k / max(1, count - 1)
-            long = 11 + 15 * math.sin(math.pi * (0.15 + 0.7 * t)) * rnd.uniform(0.6, 1.1)
+            long = HATCH * (11 + 15 * math.sin(math.pi * (0.15 + 0.7 * t)) * rnd.uniform(0.6, 1.1))
             x0, y0 = x + across * t + rnd.uniform(-1.5, 1.5), y + down * t + rnd.uniform(-1.5, 1.5)
             self.count += 1
             d.append(brush([(x0, y0, False), (x0 + slant[0] * long * 0.5 + 1, y0 + slant[1] * long * 0.5, False),

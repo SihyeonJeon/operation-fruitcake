@@ -293,13 +293,18 @@ def _drawing(key):
         shadows.append(f'<use href="#edge{g["id"]}" transform="translate({x - 9} {y + 14}){size}"/>')
         xs, ys = [p[0] * scale for q in d.edges for p in q], [p[1] * scale for q in d.edges for p in q]
         left, top = min(min(xs), -56 * grip) - 9, min(min(ys), -16) - 9
+        wide, high = max(max(xs), 56 * grip) + 9 - left, max(ys) + 11 - top
+        ring = f'x="{left:.0f}" y="{top:.0f}" width="{wide:.0f}" height="{high:.0f}"'
+        # the second focus line shows outside the first one only, so its inner half is cut away
+        defs.append(f'<clipPath id="out{g["id"]}"><path clip-rule="evenodd" d="M{left - 99:.0f} {top - 99:.0f}h{wide + 198:.0f}v{high + 198:.0f}h{-wide - 198:.0f}z'
+                    f'M{left:.0f} {top:.0f}h{wide:.0f}v{high:.0f}h{-wide:.0f}z"/></clipPath>')
         name = e(g["item"])
         things.append(
             f'<a href="/gift/{g["id"]}" aria-label="{name}"><title>{name}</title><g transform="{there}">'
             f'<g class="swing"><g transform="scale({scale})">{"".join(d.out)}</g></g>'
             f'<g transform="rotate({(g["id"] * 7) % 23 - 11}) scale({grip:.2f})"><use href="#stitch{g["id"] % 6}"/><use href="#pin"/></g>'
             f'<use class="hit" href="#edge{g["id"]}" transform="scale({scale})"/>'
-            f'<rect class="ring" x="{left:.0f}" y="{top:.0f}" width="{max(max(xs), 56 * grip) + 9 - left:.0f}" height="{max(ys) + 11 - top:.0f}"/></g></a>')
+            f'<rect class="ring outer" {ring} clip-path="url(#out{g["id"]})"/><rect class="ring" {ring}/></g></a>')
     body, left, right = (path(p) for p in silhouette())
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -14 {WIDTH + 28} {HEIGHT + 16}" role="group" aria-label="The sweater">'
             f'<defs><clipPath id="garment"><path d="{body}"/><path d="{left}"/><path d="{right}"/></clipPath>'

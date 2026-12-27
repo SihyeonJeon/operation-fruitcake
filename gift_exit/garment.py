@@ -1,5 +1,5 @@
 """The bare sweater: ground, dots, one zigzag band, tinsel. All lengths are in units of a drawing 1269 wide and 900 high,
-and lines are 9 to 18 units thick, 0.7% to 1.4% of its width."""
+and the outline is 8 to 13 units thick, toward the low end of 0.7% to 1.4% of its width."""
 import math
 import random
 from functools import lru_cache
@@ -9,7 +9,8 @@ from .ink import INK, Drawing, brush, moved, oval, shape, trace
 WIDTH, HEIGHT = 1269, 900
 GROUND, SHADE, DOT, BAND = "#9ba2eb", "#737bd3", "#1a6c52", "#f9feff"
 TINSEL = ("#ce2660", "#2d6c57", "#f0c669", "#ffffff")
-THIN, THICK = 9, 18
+THIN, THICK = 8, 13
+SHARES = (50, 11, 8, 31)  # how often each tinsel color comes up
 
 BODY = ("462,118! 420,150 398,250 400,360 412,458! 392,560 356,668 343,760 366,834 440,868 560,880 690,866 800,848 900,856 "
         "968,866 992,820 994,720 982,560 966,440 968,360! 992,250 968,150 930,112! 700,150")
@@ -63,14 +64,14 @@ def fringe(seed, spots, thin, thick):
         bend = rnd.uniform(-.14, .14)
         middle = (x + dx * .5 - dy * bend, y + dy * .5 + dx * bend, False)
         tuft = [(x, y, False), middle, (x + dx, y + dy, False)]
-        color = rnd.choices(TINSEL, (34, 26, 15, 40))[0]
-        out.append(f'<path fill="{color}" d="{brush(tuft, thin, thick, f"{seed}/{n}", dry=0)}"/>')
-        if rnd.random() < .85:
+        color = rnd.choices(TINSEL, SHARES)[0]
+        out.append(f'<path fill="{color}" d="{brush(tuft, thin, thick, f"{seed}/{n}", dry=0, taper=True)}"/>')
+        if rnd.random() < .6:
             side = rnd.choice((-1, 1)) * thick * .55
             size = (dx * dx + dy * dy) ** .5
             ox, oy = -dy / size * side, dx / size * side
             line = [(px + ox + dx * .12, py + oy + dy * .12, False) for px, py, _ in tuft]
-            out.append(f'<path fill="{INK}" d="{brush(line, 3.5, 8, f"{seed}/ink/{n}")}"/>')
+            out.append(f'<path fill="{INK}" d="{brush(line, 3, 5.5, f"{seed}/ink/{n}", taper=True)}"/>')
     return "".join(out)
 
 
@@ -94,13 +95,13 @@ def cuff(cx, cy, rx, ry, turn, seed):
     mouth = moved(oval(0, 0, rx, ry), cx, cy, turn=turn)
     rnd, spots = random.Random(seed), []
     for row in range(2):
-        for k in range(15):
-            along = (k / 14 * 2 - 1) * rx * 1.02
+        for k in range(23):
+            along = (k / 22 * 2 - 1) * rx * 1.02
             lean = along / rx
             spots.append((along, -8 + abs(lean) * 10, lean * 34 + rnd.uniform(-6, 6), -(62 - abs(lean) * 24)))
     roots = [(*moved([(x, y, False)], cx, cy, turn=turn)[0][:2], *moved([(dx, dy, False)], turn=turn)[0][:2]) for x, y, dx, dy in spots]
     base = moved([(-rx, 0, False), (-rx * .9, -44, False), (0, -58, False), (rx * .9, -44, False), (rx, 0, False), (0, 10, False)], cx, cy, turn=turn)
-    return (f'<path fill="#ffffff" d="{shape(base)}"/>' + fringe(seed, roots, 9, 14)
+    return (f'<path fill="#ffffff" d="{shape(base)}"/>' + fringe(seed, roots, 6, 10)
             + f'<path fill="{INK}" d="{shape(mouth)}{brush(mouth, 6, 11, seed, closed=True)}"/>')
 
 
@@ -142,9 +143,9 @@ def bare():
     # the neck: a dark opening inside a ring of tinsel
     cx, cy, rx, ry = COLLAR
     add(oval(cx, cy, rx * .8, ry * .74), "#ffffff")
-    out.append(fringe("collar/back", ring(cx, cy - 26, rx * .82, ry * .5, 174, 366, 58, 46, 68, "back", -.55), 7, 13))
-    out.append(fringe("collar/inner", ring(cx, cy - 8, rx * .6, ry * .3, 178, 362, 34, 30, 48, "inner", -.6), 7, 12))
+    out.append(fringe("collar/back", ring(cx, cy - 26, rx * .82, ry * .5, 174, 366, 92, 46, 68, "back", -.55), 6, 10))
+    out.append(fringe("collar/inner", ring(cx, cy - 8, rx * .6, ry * .3, 178, 362, 54, 30, 48, "inner", -.6), 5, 9))
     add(oval(cx, cy - 6, rx * .5, ry * .22), INK)
-    out.append(fringe("collar/middle", ring(cx, cy + 6, rx * .62, ry * .34, -4, 184, 44, 44, 70, "middle", .3), 7, 13))
-    out.append(fringe("collar/front", ring(cx, cy + 30, rx * .86, ry * .7, -8, 188, 66, 54, 84, "front", .45), 7, 13))
+    out.append(fringe("collar/middle", ring(cx, cy + 6, rx * .62, ry * .34, -4, 184, 70, 44, 70, "middle", .3), 6, 10))
+    out.append(fringe("collar/front", ring(cx, cy + 30, rx * .86, ry * .7, -8, 188, 104, 54, 84, "front", .45), 6, 10))
     return "".join(out)

@@ -4,6 +4,7 @@
 .sweater .grain { pointer-events: none; }
 .sweater a:focus { outline: none; }
 .sweater .ring { display: none; fill: none; stroke: #2491ff; stroke-width: 4px; vector-effect: non-scaling-stroke; }
+.sweater .outer { stroke: #030305; stroke-width: 8px; }
 .sweater a:focus-visible .ring { display: inline; }
 
 @media (prefers-reduced-motion: no-preference) {
