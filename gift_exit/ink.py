@@ -149,7 +149,12 @@ class Drawing:
         self.out.append(f'<path fill="{color}" d="{d}"/>')
 
     def fill(self, spec, color):
-        self.out.append(f'<path fill="{color}" d="{shape(spec)}"/>')
+        self.out.append(f'<path fill="{color}" d="{shape(spec, step=1.5 if self.small(spec) else 7)}"/>')
+
+    @staticmethod
+    def small(spec):
+        xs = [x for x, _, _ in points(spec)]
+        return max(xs) - min(xs) < 40
 
     def line(self, spec, thin=3, thick=6, closed=False, color=INK, dry=1.0):
         self.count += 1

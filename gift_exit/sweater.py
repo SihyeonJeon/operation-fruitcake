@@ -25,7 +25,7 @@ COVERED = .3  # of one present, by all that lie on it
 PLACES = {
     "waffle maker shaped like a moose": (333, 288, 0.98),
     "singing trout wall plaque": (1098, 396, 1),
-    "wireless earbuds": (1098, 549, 0.86),
+    "wireless earbuds": (1098, 531, 0.86),
     "leopard print yoga leggings": (477, 648, 0.92),
     "glitter bath and body set": (810, 288, 0.94),
     "neon running shoes": (594, 693, 0.9),

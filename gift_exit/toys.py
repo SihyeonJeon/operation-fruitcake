@@ -66,7 +66,7 @@ def moose_waffle_maker(d):
 def trout_plaque(d):
     d.part("-104,14 -60,-6 0,-12 60,-6 104,14 112,60 104,106 60,124 0,130 -60,124 -104,106 -112,60", GOLD)
     d.line("-90,24 -50,8 0,4 50,8 90,24 97,60 90,96 50,110 0,115 -50,110 -90,96 -97,60", 2.5, 5, closed=True)
-    d.hatch(-92, 104, 42, 14, 6)
+    d.hatch(34, 119, 40, -9, 6)
     d.part("-66,62 -92,40 -112,22! -104,58 -114,96! -88,82", RED, 4, 9)
     d.part("-12,34 8,8! 30,18 38,32", RED, 4, 8, edge=False)
     # the fish bends its head off the board and sings
@@ -90,19 +90,20 @@ def trout_plaque(d):
 
 
 def earbuds(d):
-    d.part("-54,72 -50,44 0,36 50,44 54,72 50,96 0,100 -50,96", FUR)
-    d.line("-40,58 0,52 40,58", 2.5, 4)
-    bud = "-14,72! -15,34 -36,34 -48,16 -40,-6 -18,-10 0,4 -1,40 -1,72!"
+    d.cord("-7,86 -10,30 0,0 10,30 7,86", GREEN, 6, 4)  # the loop it hangs by
+    d.part("-54,96 -50,68 0,60 50,68 54,96 50,120 0,124 -50,120", FUR)
+    d.line("-40,82 0,76 40,82", 2.5, 4)
+    bud = "-14,96! -15,58 -36,58 -48,40 -40,18 -18,14 0,28 -1,64 -1,96!"
     both(d, moved(bud, -7, 8), WHITE)
     for side in (-1, 1):
-        d.part(oval(side * 49, 12, 11, 15, side * 14), COAL, 3, 6)
-        d.fill(oval(side * 20, 12, 4, 7), COAL)
-    d.part("-60,78 -54,72 0,74 54,72 60,78 62,112 48,136 0,142 -48,136 -62,112", WHITE)
-    d.line("-60,92 0,97 60,92", 3, 5)
-    d.fill(oval(0, 113, 6), GREEN)
-    d.line(oval(0, 113, 7), 2, 3.5, closed=True, dry=0)
-    d.hatch(22, 134, 30, -16, 5)
-    d.seam("-52,102 -46,122 -34,133", gap=11, long=8)
+        d.part(oval(side * 49, 36, 11, 15, side * 14), COAL, 3, 6)
+        d.fill(oval(side * 20, 36, 4, 7), COAL)
+    d.part("-60,102 -54,96 0,98 54,96 60,102 62,136 48,160 0,166 -48,160 -62,136", WHITE)
+    d.line("-60,116 0,121 60,116", 3, 5)
+    d.fill(oval(0, 137, 6), GREEN)
+    d.line(oval(0, 137, 7), 2, 3.5, closed=True, dry=0)
+    d.hatch(22, 158, 30, -16, 5)
+    d.seam("-52,126 -46,146 -34,157", gap=11, long=8)
 
 
 def leopard_leggings(d):
