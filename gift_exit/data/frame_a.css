@@ -1,0 +1,70 @@
+@font-face { font-family: "Public Sans"; font-weight: 400; src: url(/a/regular.woff2) format("woff2"); }
+@font-face { font-family: "Public Sans"; font-weight: 700; src: url(/a/bold.woff2) format("woff2"); }
+
+:root {
+  --page: #ffffff; --text: #1b1b1b; --link: #005ea2; --dark: #1b1b1b; --on-dark: #ffffff; --on-dark-2: #adadad; --on-dark-hover: #e6e6e6;
+  --head: #e6e6e6; --line: #1b1b1b; --card: #757575; --press: #162e51; --over: #1a4480; --focus: #2491ff;
+}
+
+body { margin: 0; background: var(--page); color: var(--text); font: 400 16px/24px "Public Sans", system-ui, sans-serif; }
+
+.band { background: var(--dark); padding: 4px 0; }
+.band p { margin: 0; padding-left: 32px; font-size: 12px; line-height: 14.4px; color: var(--on-dark); }
+
+/* hangs over the first 28 of the 40 px between the band and the text */
+.tinsel { height: 28px; margin-bottom: -28px; background: url(/a/tinsel.svg) repeat-x 0 0 / auto 100%; }
+
+main { margin: 40px 16px 48px; }
+@media (min-width: 1024px) { main { width: 960px; margin-left: auto; margin-right: auto; } }
+
+h1 { font-size: 40px; line-height: 52px; font-weight: 700; margin: 0 0 20px; }
+h2 { font-size: 32px; line-height: 41.6px; font-weight: 700; margin: 48px 0 16px; }
+main p { font-size: 16px; line-height: 25.6px; margin: 4px 0 0; max-width: 700px; }
+main .intro { font-size: 22.08px; line-height: 37.536px; margin: 22.08px 0; }
+.sweater { margin-top: 16px; }
+
+.docket { width: 100%; border-collapse: collapse; margin-top: 16px; }
+.docket th { font-size: 16px; line-height: 22px; font-weight: 700; background: var(--head); border: 1px solid var(--line); padding: 8px 16px; text-align: left; }
+.docket td { font-size: 16px; line-height: 25.6px; background: var(--page); border: 1px solid var(--line); padding: 8px 16px; }
+.docket b { display: none; font-weight: 700; }
+.docket a { color: var(--link); text-decoration: underline; }
+.docket a:hover { color: var(--text); background: rgba(0, 0, 0, .05); }
+
+.checkins { margin: 16px 0 0; padding-left: 1.25em; max-width: 700px; }
+.checkins li { font-size: 16px; line-height: 25.6px; margin: 0 0 4.24px; }
+
+main .act { margin: 48px 0 0; }
+.button { display: inline-block; font-size: 16px; line-height: 19.2px; font-weight: 700; color: var(--on-dark); background: var(--link); border-radius: 4px; padding: 9.6px 20px; text-decoration: none; }
+.button:hover { background: var(--over); }
+.button:active { background: var(--press); }
+
+.who { background: var(--dark); padding: 16px 32px; }
+.who p { font-size: 16px; line-height: 22.4px; margin: 0; }
+.who .where { color: var(--on-dark-2); }
+.who .what { font-weight: 700; color: var(--on-dark); }
+.who ul { list-style: none; padding: 0; margin: 16px 0 0; }
+.who li { margin: 0 0 8px; font-size: 15.04px; line-height: 21.056px; }
+.who a { color: var(--on-dark-2); text-decoration: underline; }
+.who a:hover { color: var(--on-dark-hover); }
+
+.docket a:focus-visible, .who a:focus-visible { outline: 4px solid var(--focus); outline-offset: 0; }
+.button:focus-visible { outline: 4px solid var(--focus); outline-offset: 4px; }
+
+@media (max-width: 639.98px) {
+  .band { padding: 8px 0; }
+  .band p { padding-left: 16px; }
+  .tinsel { height: 18px; margin-bottom: -18px; }
+  h1 { font-size: 30px; line-height: 39px; }
+  h2 { font-size: 24px; line-height: 31.2px; }
+  main .intro { font-size: 16px; line-height: 27.2px; }
+
+  .docket, .docket tbody, .docket td { display: block; }
+  .docket thead { display: none; }
+  .docket tr { display: flex; flex-direction: column; background: var(--page); border: 1px solid var(--card); padding: 16px; margin: 0 0 16px; }
+  .docket td { border: 0; padding: 0; margin: 4px 0 0; overflow-wrap: anywhere; }
+  .docket td:nth-child(2) { order: -1; margin: 0; font-size: 22.08px; line-height: 28.7px; font-weight: 700; }
+  .docket b { display: inline; }
+
+  .button { display: block; text-align: center; }
+  .who { padding: 16px; }
+}

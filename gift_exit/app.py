@@ -8,7 +8,7 @@ from email.parser import BytesParser
 from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, page, seed, sweater, view
+from . import config, frame_a, page, seed, sweater, view
 from .agent import Agent, Refused
 from .gateway import GatewayError
 from .limits import LimitReached
@@ -33,6 +33,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def packed(self, body, kind="text/html; charset=utf-8", **headers):
+        """The same, compressed for a browser that takes it. Fonts are compressed already."""
+        if not kind.startswith("font/"):
+            headers["Vary"] = "Accept-Encoding"
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                body, headers["Content-Encoding"] = gzip.compress(body, 6), "gzip"
+        self.reply(200, body, kind, **headers)
+
     def log_message(self, form, *args):
         pass
 
@@ -44,6 +52,11 @@ class Handler(BaseHTTPRequestHandler):
         asked = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         if url.path == "/health":
             return self.reply(200, '{"ok":true}', "application/json")
+        if url.path == "/a":  # answered before anything due is written down: this page only reads
+            return self.packed(frame_a.show(view.state(AGENT), self.headers.get("Host", "").partition(":")[0]).encode())
+        found = frame_a.file(url.path)
+        if found:
+            return self.packed(*found, **{"Cache-Control": "public, max-age=3600"})
         if WRITING.acquire(blocking=False):  # a page doesn't wait for someone else's request to finish
             try:
                 if AGENT.waker.run_due():

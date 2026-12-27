@@ -52,6 +52,9 @@ parcel with a hang tag, and links to its page. A decided one leaves two loose th
 drawing is SVG written by code: `gift_exit/ink.py` is the brush, `garment.py` the wool, `toys.py` the presents and `sweater.py`
 finds each one a place.
 
+`/a` is a preview of one look for the home page, with the same sweater and records on a plain form page. Its typeface is Public Sans
+2.001, served from `gift_exit/data/fonts` with its license (SIL OFL 1.1) beside it.
+
 ## What each part does
 
 | Part | Job |
