@@ -1,10 +1,15 @@
 """The Sprites gateway. Keys stay on its side; this side knows a provider and a connection ID."""
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
 
 from . import config
+
+
+# In the 502 the gateway gave to the first call after a sleep, three times out of three on 2026-12-27.
+UNRESOLVED = b"could not resolve the upstream target"
 
 
 class GatewayError(Exception):
@@ -50,8 +55,13 @@ class Gateway:
             raise NotConnected(f"The {provider} connector is not granted to this Sprite.")
         if body is not None and not isinstance(body, bytes):
             body = json.dumps(body).encode()
-        status, answer = self.send(method, f"{config.GATEWAY}/{provider}/{connection}/{path}", body,
-                                   {"Content-Type": content_type, **(headers or {})})
+        request = (method, f"{config.GATEWAY}/{provider}/{connection}/{path}", body, {"Content-Type": content_type, **(headers or {})})
+        status, answer = self.send(*request)
+        if status == 502 and UNRESOLVED in answer:
+            print(f"gateway: {provider} {method} {path.partition('?')[0]} answered 502 (upstream not resolved), sent again",
+                  file=sys.stderr, flush=True)
+            time.sleep(1.0)
+            status, answer = self.send(*request)
         if status >= 300:
             raise GatewayError(f"{provider} answered {status}: {answer[:300].decode(errors='replace')}")
         if raw:

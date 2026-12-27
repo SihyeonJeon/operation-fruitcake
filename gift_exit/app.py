@@ -2,7 +2,9 @@
 import gzip
 import json
 import re
+import sys
 import threading
+import time
 import urllib.parse
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -18,9 +20,49 @@ AGENT = None
 WRITING = threading.Lock()
 
 
+class WarmUp:
+    """One small call through the gateway when a request arrives after a pause, beside the answer to that request."""
+
+    PAUSE = 60
+
+    def __init__(self):
+        self.lock, self.last, self.running = threading.Lock(), None, False
+
+    def arrived(self):
+        with self.lock:
+            at = time.time()
+            idle, self.last = None if self.last is None else at - self.last, at
+            if self.running or (idle is not None and idle <= self.PAUSE):
+                return
+            self.running = True
+        threading.Thread(target=self.run, args=(idle,), daemon=True).start()
+
+    def run(self, idle):
+        try:
+            AGENT.gateway.call("pinecone", "GET", "indexes", headers={"x-pinecone-api-version": "2025-10"})
+            outcome = "ok"
+        except Exception as error:
+            outcome = type(error).__name__
+        finally:
+            with self.lock:
+                self.running = False
+        when = "at start" if idle is None else f"after {int(idle)} s idle"
+        print(f"gateway: warm-up {when}: {outcome}", file=sys.stderr, flush=True)
+
+
+WARM_UP = WarmUp()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "gift-exit"
     timeout = 60
+
+    def parse_request(self):
+        """Every request passes here once, whatever its method and address."""
+        read = super().parse_request()
+        if read:
+            WARM_UP.arrived()
+        return read
 
     def reply(self, status, body, kind="text/html; charset=utf-8", **headers):
         body = body if isinstance(body, bytes) else body.encode()

@@ -86,7 +86,8 @@ finds each one a place.
 | Deepgram connector | Turns a voice memo into a note |
 | Box connector | Keeps photos and paperwork. Without it they stay on the Sprite's disk |
 
-The agent asks the gateway which connectors it has been granted and uses those. The live page lists the ones that are
+The agent asks the gateway which connectors it has been granted and uses those. The first call after a sleep can answer 502 and
+is sent once more. The live page lists the ones that are
 not connected. Without a model, presents are entered in a form, word patterns pick the store sentences, and Pinecone
 ranks the people.
 
