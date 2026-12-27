@@ -1,7 +1,10 @@
 import hashlib
 import html
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -80,32 +83,112 @@ class Served(unittest.TestCase):
             self.assertEqual(len(links), body.count("The store's page</a>, read"))
         self.assertGreater(shown, 20)
 
-    def test_the_bytes_have_the_hash_and_a_made_up_sentence_is_called_out(self):
-        s = view.sentences(app.AGENT)[0]
-        self.assertEqual(self.get(f"/evidence/{s['sha256']}.bytes"), STORE_PAGE)
-        self.assertEqual(hashlib.sha256(STORE_PAGE).hexdigest(), s["sha256"])
-        body = self.get(f"/evidence/{s['sha256']}?q=" + urllib.parse.quote("We tell <b>everyone</b> about it.")).decode()
-        self.assertIn("This isn't in the text of the page", body)
-        self.assertNotIn("<mark", body)
-        self.assertNotIn("<b>everyone", body)
+    def status(self, path):
+        try:
+            with urllib.request.urlopen(self.at + path) as answer:
+                return answer.status, answer.read().decode()
+        except urllib.error.HTTPError as no:
+            with no:
+                return no.code, no.read().decode()
 
-    def test_unknown_bytes_are_not_found(self):
-        with self.assertRaises(urllib.error.HTTPError) as no:
-            self.get("/evidence/" + "0" * 64)
-        self.assertEqual(no.exception.code, 404)
-        no.exception.close()
+    def test_the_view_names_the_page_the_time_the_hash_and_the_size(self):
+        s = view.sentences(app.AGENT)[0]
+        body = self.get(f"/evidence/{s['sha256']}?" + urllib.parse.urlencode({"q": s["sentence"]})).decode()
+        self.assertEqual(hashlib.sha256(STORE_PAGE).hexdigest(), s["sha256"])
+        for part in (s["store"], f'href="{html.escape(s["url"])}"', s["fetched"], s["sha256"], f"<dd>{len(STORE_PAGE):,}</dd>"):
+            self.assertIn(part, body)
+        self.assertNotIn("Filler line number 24", body)
+
+    def test_whole_pages_and_bytes_are_not_served(self):
+        sha = view.sentences(app.AGENT)[0]["sha256"]
+        for path in (f"/evidence/{sha}.txt", f"/evidence/{sha}.bytes", f"/evidence/{sha}"):
+            code, body = self.status(path)
+            self.assertEqual(code, 404)
+            self.assertNotIn("Filler", body)
+        self.assertNotIn("Filler", self.get("/evidence.txt").decode())
+
+    def test_only_a_sentence_on_show_opens_the_view(self):
+        s = view.sentences(app.AGENT)[0]
+        on_the_page = "Filler line number 7 about other things."
+        self.assertIn(on_the_page.encode(), STORE_PAGE)
+        for quoted in (on_the_page, s["sentence"][:-10], "We tell <b>everyone</b> about it.", "a" * 10_000, s["sentence"] + " " * 10_000, ""):
+            code, body = self.status(f"/evidence/{s['sha256']}?" + urllib.parse.urlencode({"q": quoted}))
+            self.assertEqual(code, 404, quoted[:40])
+            for text in ("Filler", "recipient", "everyone", "aaaa"):
+                self.assertNotIn(text, body)
+
+    def test_a_sentence_from_one_page_does_not_open_another(self):
+        s = view.sentences(app.AGENT)[0]
+        self.assertEqual(self.status("/evidence/" + "0" * 64 + "?" + urllib.parse.urlencode({"q": s["sentence"]}))[0], 404)
+
+    def test_an_answer_to_a_question_links_only_to_a_sentence_on_show(self):
+        s = view.sentences(app.AGENT)[0]
+        hit = {"store": s["store"], "score": .5, "url": s["url"], "fetched": s["fetched"], "sha256": s["sha256"]}
+        app.AGENT.ask_stores = lambda q: [{**hit, "sentence": s["sentence"]}, {**hit, "sentence": "Filler line number 7 about other things."}]
+        self.addCleanup(lambda: app.AGENT.__dict__.pop("ask_stores"))
+        self.assertEqual(self.get("/ask?q=money").decode().count('href="/evidence/'), 1)
 
     def test_the_check_from_outside_passes_and_fails_when_a_sentence_changes(self):
+        """The stores' pages come from a stand-in for curl; the agent's own answers come over HTTP."""
         script = Path(__file__).parent.parent / "tools" / "check-evidence.sh"
-        good = subprocess.run([script, self.at], capture_output=True, text=True)
-        self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
-        self.assertRegex(good.stdout, r"\n\d+ sentences, (\d+) in the served text with matching bytes, 0 not\.")
-        real = view.sentences
-        try:
-            view.sentences = lambda a: [{**s, "sentence": s["sentence"].replace("30", "90")} for s in real(a)]
-            self.assertEqual(subprocess.run([script, self.at], capture_output=True).returncode, 1)
-        finally:
-            view.sentences = real
+        with tempfile.TemporaryDirectory() as box:
+            (Path(box) / "store.html").write_bytes(STORE_PAGE)
+            fake = Path(box) / "curl"
+            fake.write_text(f"""#!/bin/sh
+case "$*" in
+  *{self.at}*) exec {shutil.which("curl")} "$@" ;;
+esac
+while [ "$1" != -o ]; do shift; done
+cp {box}/store.html "$2"
+""")
+            fake.chmod(0o755)
+            run = lambda: subprocess.run([script, self.at], capture_output=True, text=True, env={**os.environ, "PATH": f"{box}:{os.environ['PATH']}"})
+            good = run()
+            self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+            lines = good.stdout.splitlines()
+            self.assertEqual(len(lines), len(view.sentences(app.AGENT)) + 3)
+            self.assertTrue(any(x.startswith("store page: yes | excerpt: yes | same bytes: yes |") for x in lines))
+            self.assertIn("A hash can only be compared when the store sends the same bytes to both machines.", lines[-1])
+            real = view.sentences
+            try:
+                view.sentences = lambda a: [{**s, "sentence": s["sentence"].replace("recipient", "giver")} for s in real(a)]
+                lost = run()
+                self.assertIn("store page: NO |", lost.stdout)
+                view.sentences = real
+                listed = self.get("/evidence.txt").decode().replace("30 days", "90 days")
+                (Path(box) / "list").write_text(listed)
+                fake.write_text(fake.read_text().replace("case ", f'case "$*" in */evidence.txt) exec cat {box}/list ;; esac\ncase ', 1))
+                self.assertEqual(run().returncode, 1)
+                fake.write_text(fake.read_text().replace("while ", "exit 22\nwhile "))
+                self.assertIn("store page: not read | excerpt: yes | same bytes: - |", run().stdout)
+            finally:
+                view.sentences = real
+
+
+class Excerpt(unittest.TestCase):
+    SENTENCE = "We refund the recipient on a gift card."
+
+    def cut(self, before, after):
+        p = page(f"<p>{before}{self.SENTENCE}{after}</p>".encode())
+        return p.excerpt(p.place(self.SENTENCE))
+
+    def test_at_most_300_characters_a_side_cut_between_words(self):
+        words = [f"word{i}" for i in range(400)]
+        text = " ".join(words)
+        before, after, cut_before, cut_after = self.cut(text + ". ", " " + text.capitalize())
+        self.assertTrue(cut_before and cut_after)
+        for side in (before, after):
+            self.assertTrue(280 < len(side) <= 300, len(side))
+            self.assertLessEqual({w.strip(".").lower() for w in side.split()}, set(words))
+
+    def test_a_short_page_is_not_marked_as_cut(self):
+        self.assertEqual(self.cut("Hello there. ", " Bye now."), ("Hello there. ", " Bye now.", False, False))
+
+    def test_neighbouring_blocks_count_toward_the_300(self):
+        p = page(b"".join(b"<p>Line %d of the page.</p>" % i for i in range(40)) + f"<p>{self.SENTENCE}</p><p>The end.</p>".encode())
+        before, after, cut_before, cut_after = p.excerpt(p.place(self.SENTENCE))
+        self.assertTrue(before.endswith("Line 39 of the page.\n") and len(before) <= 300)
+        self.assertEqual((after, cut_before, cut_after), ("\nThe end.", True, False))
 
 
 class Keeping(unittest.TestCase):

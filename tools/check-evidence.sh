@@ -1,31 +1,70 @@
 #!/bin/sh
-# Checks every store sentence the agent shows, from outside, with curl:
+# Checks every store sentence the agent shows, from the machine this runs on:
 #   tools/check-evidence.sh https://gift-exit-cag74.sprites.app
-# For each sentence it says whether it stands in the page text the agent serves, and whether the
-# served bytes have the SHA-256 the agent names. The last line sums up; the exit code is 1 when one fails.
+# It needs curl and python3. For each sentence it prints one line:
+#   store page: is the sentence in the store's own page, fetched here and now? "not read" means the store sent no page.
+#   excerpt:    is the sentence marked in the excerpt the agent serves?
+#   same bytes: did the store send this machine the bytes whose SHA-256 the agent names?
+# The exit code is 0 when every sentence the agent read itself is in its excerpt.
 set -eu
 site=${1:?give the address of the agent}
 box=$(mktemp -d)
 trap 'rm -rf "$box"' EXIT
-curl -fsS --max-time 60 "$site/evidence.txt" > "$box/list"
 tab=$(printf '\t')
-for sha in $(cut -f3 "$box/list" | grep -E '^[0-9a-f]{64}$' | sort -u); do
-  curl -fsS --max-time 60 "$site/evidence/$sha.txt" -o "$box/$sha.txt" || : > "$box/$sha.txt"
-  curl -fsS --max-time 60 "$site/evidence/$sha.bytes" 2>/dev/null | sha256sum | cut -c1-64 > "$box/$sha.sum"
-done
-all=0 bad=0 apart=0
+curl -fsS --max-time 60 "$site/evidence.txt" > "$box/list"
+
+# The words of a page or a sentence, without tags, spaces and punctuation. This shares no code with the agent.
+words() {
+  python3 -I -c '
+import html, re, sys
+text = sys.stdin.buffer.read().decode("utf-8", "replace")
+for _ in range(3):
+    text = html.unescape(re.sub(r"\\\\*u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), text) if "\\u" in text else html.unescape(text))
+text = re.sub(r"\\+[rnt]", " ", text).replace("\\/", "/").replace("\\\"", "\"")
+text = re.sub(r"<[^>]{0,3000}>", " ", text).lower()
+print(re.sub(r"(?<!\d)\.|\.(?!\d)|[^a-z0-9$.]", "", text))'
+}
+
+cut -f5 "$box/list" | sort -u > "$box/urls"
+n=0
+while IFS= read -r url; do
+  [ -n "$url" ] || continue
+  n=$((n + 1))
+  # The agent asks under the same name. A store that refuses is left alone.
+  if curl -fsSL --compressed --max-time 30 --proto '=https' -A gift-exit/0.1 -H 'Accept: text/html,application/xhtml+xml' \
+      -H 'Accept-Language: en-US,en;q=0.9' -o "$box/page$n" -- "$url" 2>/dev/null && [ -s "$box/page$n" ]; then
+    sha256sum < "$box/page$n" | cut -c1-64 > "$box/sum$n"
+    words < "$box/page$n" > "$box/words$n"
+  fi
+  printf '%s\t%s\n' "$n" "$url" >> "$box/pages"
+done < "$box/urls"
+
+all=0 shown=0 apart=0 there=0 unread=0
 while IFS="$tab" read -r gift store sha fetched url sentence; do
   [ -n "$gift" ] || continue
-  if [ "$sha" = earlier-capture ]; then
-    apart=$((apart + 1))
-    printf 'NOT HERE  gift %s  %s  copied elsewhere at %s, no bytes on the Sprite\n          %s\n' "$gift" "$store" "$fetched" "$sentence"
-    continue
-  fi
   all=$((all + 1))
-  if grep -qF -- "$sentence" "$box/$sha.txt"; then found=yes; else found=NO; fi
-  if [ "$(cat "$box/$sha.sum")" = "$sha" ]; then hash=yes; else hash=NO; fi
-  if [ "$found$hash" != yesyes ]; then bad=$((bad + 1)); fi
-  printf 'in the text: %s  hash: %s  gift %s  %s  %s  %.12s\n          %s\n' "$found" "$hash" "$gift" "$store" "$fetched" "$sha" "$sentence"
+  n=$(awk -F "$tab" -v url="$url" '$2 == url { print $1 }' "$box/pages")
+  same=no
+  if [ ! -e "$box/words$n" ]; then
+    live='not read' same=- unread=$((unread + 1))
+  elif grep -qF -- "$(printf '%s' "$sentence" | words)" "$box/words$n"; then
+    live=yes there=$((there + 1))
+  else
+    live=NO
+  fi
+  if [ "$sha" = earlier-capture ]; then
+    excerpt='none, copied on another machine' same=- apart=$((apart + 1))
+  else
+    marked=$(printf '%s' "$sentence" | sed "s/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/\"/\&quot;/g; s/'/\&#x27;/g")
+    curl -fsS --max-time 60 -G --data-urlencode "q=$sentence" "$site/evidence/$sha" > "$box/view" 2>/dev/null || : > "$box/view"
+    if grep -qF -- "<mark id=\"sentence\">$marked</mark>" "$box/view"; then excerpt=yes shown=$((shown + 1)); else excerpt=NO; fi
+    if [ "$same" != - ] && [ "$(cat "$box/sum$n")" = "$sha" ]; then same=yes; fi
+  fi
+  printf 'store page: %s | excerpt: %s | same bytes: %s | gift %s | %s | %s\n' "$live" "$excerpt" "$same" "$gift" "$store" "$sentence"
 done < "$box/list"
-echo "$all sentences, $((all - bad)) in the served text with matching bytes, $bad not. $apart more were copied on another machine."
-[ "$bad" -eq 0 ]
+
+own=$((all - apart))
+echo "$all sentences. In the agent's excerpt: $shown of $own the agent read itself; $apart more were copied on another machine and have none."
+echo "In the store's page as fetched here: $there of $((all - unread)); the page of $unread more could not be read from here."
+echo "A hash can only be compared when the store sends the same bytes to both machines. Many pages change with every visit, so \"same bytes: no\" says nothing against the sentence."
+[ "$shown" -eq "$own" ]

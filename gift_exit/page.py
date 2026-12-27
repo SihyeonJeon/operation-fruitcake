@@ -25,51 +25,42 @@ def options(people, blank=""):
 
 
 def cite(row):
+    there = f' <a href="{e(proof(row))}">See the sentence where the agent read it</a>' if row.get("on_show", True) else ""
     return (f'<blockquote cite="{e(row["url"])}"><p>{e(row["sentence"])}</p></blockquote>'
             f'<p><a href="{e(row["url"])}" rel="nofollow">The store\'s page</a>, read '
-            f'<time datetime="{e(row["fetched"])}">{e(row["fetched"])}</time>. '
-            f'<a href="{e(proof(row))}">See the sentence in the text the agent read</a></p>')
+            f'<time datetime="{e(row["fetched"])}">{e(row["fetched"])}</time>.{there}</p>')
 
 
 def proof(row):
     return f'/evidence/{row["sha256"]}?{urlencode({"q": row["sentence"]})}#sentence'
 
 
-def evidence(page, times, quoted, place):
-    """The text the agent read from a store's page, with one sentence marked where it stands."""
-    marked = set(place["blocks"]) if place else set()
-    text = []
-    for i, block in enumerate(page.blocks):
-        if i in marked:
-            before, _, after = block.text.partition(place["sentence"])
-            first = ' id="sentence"' if i == place["blocks"][0] else ""
-            text.append(f'<p>{e(before)}<mark{first}>{e(place["sentence"])}</mark>{e(after)}</p>')
-        else:
-            text.append(f"<p>{e(block.text)}</p>")
-    here = f"/evidence/{page.sha256}"
-    if place:
-        found = [f'<h2>The sentence</h2><blockquote cite="{e(page.url)}"><p>{e(place["sentence"])}</p></blockquote>'
-                 f'<p><a href="#sentence">Go to it in the text below</a>. It stands there {_times(len(marked))}.</p>']
-        if len(place["pieces"]) > 1:
-            found.append("<p>The page's markup keeps these pieces apart. The agent joined them, in this order:</p><ol>"
-                         + "".join(f"<li>{e(p)}</li>" for p in place["pieces"]) + "</ol>")
-        if place["heading"]:
-            found.append(f'<p>The heading the agent read above it: {e(place["heading"])}</p>')
-        if place["data"]:
-            found.append("<p>The page keeps this text as data inside a script, and a browser fills it in.</p>")
-    elif quoted:
-        found = [f"<p role=\"alert\">This isn't in the text of the page: <q>{e(quoted)}</q></p>"]
-    else:
-        found = []
-    return shell(f"{page.store}: the text the agent read", f"""<h1>{e(page.store)}: the text the agent read</h1>
+CUT = "[\u2026]"
+
+
+def evidence(page, times, size, place):
+    """One sentence the agent shows, marked in the lines around it on the store's page."""
+    before, after, cut_before, cut_after = page.excerpt(place)
+    lines = (f'{CUT + " " if cut_before else ""}{e(before)}<mark id="sentence">{e(place["sentence"])}</mark>'
+             f'{e(after)}{" " + CUT if cut_after else ""}').split("\n")
+    found = []
+    if len(place["pieces"]) > 1:
+        found.append("<p>The page's markup keeps these pieces apart. The agent joined them, in this order:</p><ol>"
+                     + "".join(f"<li>{e(p)}</li>" for p in place["pieces"]) + "</ol>")
+    if place["heading"]:
+        found.append(f'<p>The heading the agent read above it: {e(place["heading"])}</p>')
+    if place["data"]:
+        found.append("<p>The page keeps this text as data inside a script, and a browser fills it in.</p>")
+    return shell(f"{page.store}: the sentence on its page", f"""<h1>{e(page.store)}: the sentence on its page</h1>
 <dl><dt>Page</dt><dd><a href="{e(page.url)}" rel="nofollow">{e(page.url)}</a></dd>
-<dt>Fetched</dt><dd>{", ".join(f'<time datetime="{e(t)}">{e(t)}</time>' for t in times)}</dd>
-<dt>SHA-256 of the bytes that arrived</dt><dd><code>{e(page.sha256)}</code></dd></dl>
-<p><a href="{here}.bytes">The bytes</a> | <a href="{here}.txt">The text on its own</a></p>
-{"".join(found)}
-<h2>All the text the agent read there</h2>
-<p>Tags are taken out, spaces and curly quotes are evened out, and a block that repeats word for word appears once.</p>
-{"".join(text)}""")
+<dt>Fetched (UTC)</dt><dd>{", ".join(f'<time datetime="{e(t)}">{e(t)}</time>' for t in times)}</dd>
+<dt>SHA-256 of the bytes that arrived</dt><dd><code>{e(page.sha256)}</code></dd>
+<dt>Bytes that arrived</dt><dd>{size:,}</dd></dl>
+<h2>The sentence and the text around it</h2>
+<blockquote cite="{e(page.url)}">{"".join(f"<p>{x}</p>" for x in lines if x.strip())}</blockquote>
+<p>It stands on the page {_times(len(place["blocks"]))}. This is a short extract, and {CUT} marks where the page goes on. Tags are taken out, and
+spaces and curly quotes are evened out.</p>
+{"".join(found)}""")
 
 
 def _times(n):

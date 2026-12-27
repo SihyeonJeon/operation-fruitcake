@@ -42,6 +42,10 @@ def sentences(agent):
     return out
 
 
+def on_show(agent, digest, sentence):
+    return any(s["sha256"] == digest and s["sentence"] == sentence for s in sentences(agent))
+
+
 def state(agent, full=False):
     people = agent.records.people()
     names = {p["id"]: p["name"] for p in people}

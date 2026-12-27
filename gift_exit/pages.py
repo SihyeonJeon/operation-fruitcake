@@ -197,8 +197,21 @@ class Page:
                 pieces.append(cut)
         return {"sentence": sentence, "blocks": holding, "heading": block.heading, "pieces": pieces, "data": block.data}
 
-    def text(self):
-        return "\n".join(b.text for b in self.blocks) + "\n"
+    def excerpt(self, place, around=300):
+        """The sentence's surroundings: up to `around` characters on each side of its first place, cut between
+        words. Returns (text before, text after, cut before, cut after); blocks are kept apart by line breaks."""
+        i = place["blocks"][0]
+        ahead, _, behind = self.blocks[i].text.partition(place["sentence"])
+        before = "\n".join([b.text for b in self.blocks[max(0, i - around):i]] + [ahead])
+        after = "\n".join([behind] + [b.text for b in self.blocks[i + 1:i + 1 + around]])
+        cut_before, cut_after = len(before) > around, len(after) > around
+        if cut_before:
+            whole = before[-around - 1].isspace()
+            before = before[-around:] if whole else re.sub(r"^\S*", "", before[-around:])
+        if cut_after:
+            whole = after[around].isspace()
+            after = after[:around] if whole else re.sub(r"\S*$", "", after[:around])
+        return before, after, cut_before, cut_after
 
 
 def fetch(url, run=subprocess.run):

@@ -69,15 +69,16 @@ class Handler(BaseHTTPRequestHandler):
             if not question:
                 return self.reply(200, page.ask())
             try:
-                return self.reply(200, page.ask(question, AGENT.ask_stores(question)))
+                return self.reply(200, page.ask(question, [{**h, "on_show": view.on_show(AGENT, h["sha256"], h["sentence"])}
+                                                               for h in AGENT.ask_stores(question)]))
             except GatewayError:
                 return self.reply(502, page.ask(question, problem="The search did not answer. Try once more in a minute."))
         if url.path == "/evidence.txt":
             lines = ["\t".join((str(s["gift"]), s["store"], s["sha256"], s["fetched"], s["url"], s["sentence"])) for s in view.sentences(AGENT)]
             return self.reply(200, "\n".join(lines) + "\n", "text/plain; charset=utf-8")
-        found = re.fullmatch(r"/evidence/([0-9a-f]{64})(\.txt|\.bytes)?", url.path)
+        found = re.fullmatch(r"/evidence/([0-9a-f]{64})", url.path)
         if found:
-            return self.evidence(*found.groups(), asked.get("q", "")[:2000])
+            return self.evidence(found.group(1), asked.get("q", ""))
         found = re.fullmatch(r"/gift/(\d{1,9})", url.path)
         if found:
             state = view.state(AGENT, full=True)
@@ -86,17 +87,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, page.gift(row, state, said))
         self.reply(404, page.problem("Not here", "There is nothing at this address."))
 
-    def evidence(self, digest, form, quoted):
-        """The page as the agent read it, or the bytes that arrived."""
-        saved, times = AGENT.library.read(digest)
-        if not saved:
-            return self.reply(404, page.problem("Not here", "These bytes are no longer kept, or never were."))
-        if form == ".txt":
-            return self.reply(200, saved.text(), "text/plain; charset=utf-8")
-        if form == ".bytes":
-            return self.reply(200, AGENT.library.bytes(digest), "application/octet-stream",
-                              Content_Disposition=f'attachment; filename="{digest}.html"')
-        self.reply(200, page.evidence(saved, times, quoted, saved.place(quoted) if quoted else None))
+    def evidence(self, digest, quoted):
+        """The lines around a sentence the agent shows now. Nothing else of a store's page is given out."""
+        if view.on_show(AGENT, digest, quoted):
+            saved, times = AGENT.library.read(digest)
+            place = saved.place(quoted) if saved else None
+            if place:
+                return self.reply(200, page.evidence(saved, times, len(AGENT.library.bytes(digest)), place))
+        self.reply(404, page.problem("Not here", "The agent isn't showing that sentence from that page now."))
 
     def fields(self):
         """Form fields as text; an uploaded file as (name, type, bytes)."""
