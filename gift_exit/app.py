@@ -1,4 +1,5 @@
 """The service: plain pages, the actions behind their buttons, and the state as JSON."""
+import gzip
 import json
 import re
 import threading
@@ -7,7 +8,7 @@ from email.parser import BytesParser
 from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, page, seed, view
+from . import config, page, seed, sweater, view
 from .agent import Agent, Refused
 from .gateway import GatewayError
 from .limits import LimitReached
@@ -52,6 +53,13 @@ class Handler(BaseHTTPRequestHandler):
         said = asked.get("said", "")[:400]
         if url.path == "/":
             return self.reply(200, page.home(view.state(AGENT), said))
+        if url.path == "/sweater":
+            body, packed = sweater.show(view.state(AGENT)).encode(), {"Vary": "Accept-Encoding"}
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                body, packed["Content-Encoding"] = gzip.compress(body, 6), "gzip"
+            return self.reply(200, body, **packed)
+        if url.path == "/sweater.css":
+            return self.reply(200, sweater.STYLE, "text/css; charset=utf-8")
         if url.path == "/state.json":
             return self.reply(200, json.dumps(view.state(AGENT, full=True), ensure_ascii=False, indent=1), "application/json; charset=utf-8")
         if url.path == "/people":

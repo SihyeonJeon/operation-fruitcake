@@ -43,6 +43,13 @@ from, and that sentence has to cover the present: one that names other goods is 
 words don't settle it, for example a day for marketplace orders, the sentence is shown with that remark and no day is taken
 from it. The wake-up uses the day on show.
 
+## The sweater
+
+`/sweater` draws the same records as an ugly sweater. Every undecided present is pinned to it as a stuffed toy, or as a
+parcel with a hang tag, and links to its page. A decided one leaves two loose threads and the holes. The
+drawing is SVG written by code: `gift_exit/ink.py` is the brush, `garment.py` the wool, `toys.py` the presents and `sweater.py`
+finds each one a place.
+
 ## What each part does
 
 | Part | Job |
