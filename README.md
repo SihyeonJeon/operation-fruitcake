@@ -40,21 +40,23 @@ Sprite's extract. A hash can only be compared when the store sends the same byte
 
 ## Asking the stores
 
-A question on `/ask` is one Pinecone search with a second step in the same request. An index with a hosted embedding model
-(`llama-text-embed-v2`) finds the twenty store sentences nearest in meaning, and a reranker that Pinecone hosts (`bge-reranker-v2-m3`)
-reads each of them against the question and puts them in order. "Match" is the reranker's score. Every hit is then looked up word for
-word in the saved page before it is shown (`RerankedMemory` in `gift_exit/partners.py`).
+A question on `/ask` is searched for twice in Pinecone, and a reranker puts what was found in order. One search is by meaning, in an
+index with a hosted embedding model (`llama-text-embed-v2`). The other is a hybrid search in a document index (Documents API, version
+2026-10): meaning and exact words (BM25) in one query, fused by rank. Each brings up to twenty store sentences. A store named in the
+question limits both to that store's sentences. A reranker that Pinecone hosts (`bge-reranker-v2-m3`) reads each sentence with its store
+and topic against the question and sorts them. Every hit is then looked up word for word in the saved page before it is shown
+(`MergedMemory` in `gift_exit/partners.py`).
 
-Six ways of ordering were each run once on the same 29 questions and 74 sentences, with the expected sentences written down first.
-This one put an expected sentence first on 26. Search by meaning alone and hybrid search (meaning and exact words, BM25, fused by rank)
-each did so on 21, and hybrid search with the reranker on 25.
+Three ways of ordering with the reranker were each run once on the same 35 questions and 74 sentences, with the expected sentences
+written down before each way ran. All three put an expected sentence first on 30. Search by meaning over all stores, then the reranker, answered one
+question that names a store with another store's sentence. The served way and search by meaning within the named store had no such case.
 
-The Starter plan allows 500 rerank requests a month. When they are used up, or the reranker doesn't answer, the page shows the order
-of the search by meaning.
+The Starter plan allows 500 rerank requests a month and the page is public, so the first 40 questions of a day (UTC) are reranked. After
+those, or when a search or the reranker doesn't answer, the page shows the order of the search by meaning over all stores, without the "Order from"
+line, and the journal (`journalctl -u gift-exit`) says why.
 
-The same sentences are also documents in a Pinecone document index (Documents API, version 2026-10), each with its store, topic, address,
-time of the fetch and the SHA-256 of the page. The number of sentences and stores on the page is counted there, and `HybridMemory`
-searches it by meaning and by exact words in one query.
+Each document holds the sentence, its store, topic, address, time of the fetch and the SHA-256 of the page. The number of sentences and
+stores on the page is counted there.
 
 ## The last day
 
@@ -79,7 +81,7 @@ finds each one a place.
 | --- | --- |
 | Sprite disk | One SQLite file with people, presents and every decision, plus the fetched pages |
 | `sprite-env automation` | One wake-up a week before the last day, or on the day a present is due to go out. Set and deleted from inside the Sprite, with no token on it |
-| Pinecone connector | Store sentences, searched by meaning and put in order by a hosted reranker, and people's likes, matched against a present. People are stored there as a number and what they like |
+| Pinecone connector | Store sentences, found by hybrid search and by meaning and put in order by a hosted reranker, and people's likes, matched against a present. People are stored there as a number and what they like |
 | Model connector (Gemini) | Reads a note, a photo of a present or its gift receipt (you check every field before it is added), and a store's pages; suggests people; drafts the thank-you |
 | Deepgram connector | Turns a voice memo into a note |
 | Box connector | Keeps photos and paperwork. Without it they stay on the Sprite's disk |

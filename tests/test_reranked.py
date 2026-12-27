@@ -1,4 +1,4 @@
-"""The order the page shows: search by meaning, then Pinecone's hosted reranker, and the way back without it."""
+"""Search by meaning, then Pinecone's hosted reranker, in one request, and the way back without it."""
 import json
 import unittest
 
@@ -74,6 +74,7 @@ class Served(unittest.TestCase):
     def test_the_agent_uses_it_and_still_checks_each_sentence(self):
         sent = Reranking()
         a = an_agent(sent)
+        a.memory = RerankedMemory(a.gateway)
         a.memory.put("stores", [row(MAIL), row("Gone from the page since then, this one.", id="2")])
         self.assertEqual([h["sentence"] for h in a.ask_stores("who hears of it")], [MAIL])
         self.assertIn("rerank", sent.searches()[0])

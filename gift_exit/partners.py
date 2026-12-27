@@ -4,6 +4,8 @@ import datetime as dt
 import hashlib
 import json
 import re
+import sys
+import threading
 import time
 import uuid
 
@@ -120,10 +122,10 @@ class HybridMemory(Memory):
                 pass
         return super().search(space, words, top, where)
 
-    def _fused(self, words, top):
+    def _fused(self, words, top, filed=None):
         """A store named in the question limits the search to its sentences. Each hit says what was searched
         and, as its score, the closeness in meaning, which is the number the search by meaning gives too."""
-        filed = self.on_file()
+        filed = self.on_file() if filed is None else filed
         named = rules.stores_in(words, filed)
         body = {"score_by": [{"type": "embed", "fields": ["sentence"], "query": words},
                              {"type": "text", "fields": ["sentence"], "query": words}],
@@ -139,25 +141,81 @@ class HybridMemory(Memory):
         return hits
 
 
+def in_context(store, topic, sentence):
+    """A store sentence as the older index embeds it and as the reranker reads it."""
+    return f"{store} gift return. {rules.TOPICS[topic]}: {sentence}"
+
+
+class DayCount:
+    """How many questions the reranker has put in order today (UTC), in one small file."""
+
+    def __init__(self, file, limit):
+        self.file, self.limit = file, limit
+        self.lock, self.running = threading.Lock(), 0
+
+    def used(self):
+        try:
+            kept = json.loads(self.file.read_text())
+        except (FileNotFoundError, ValueError):
+            return 0
+        return kept["used"] if kept["day"] == now().date().isoformat() else 0
+
+    def start(self):
+        """Whether one more may run. Those still running are counted too, so two can't both be the last."""
+        with self.lock:
+            if self.used() + self.running >= self.limit:
+                return False
+            self.running += 1
+            return True
+
+    def end(self, reranked):
+        with self.lock:
+            self.running -= 1
+            if reranked:
+                beside = self.file.with_suffix(".new")
+                beside.write_text(json.dumps({"day": now().date().isoformat(), "used": self.used() + 1}))
+                beside.replace(self.file)
+
+
 class RerankedMemory(HybridMemory):
-    """What the agent uses. The search by meaning finds the twenty sentences nearest a question and a reranker Pinecone
-    hosts puts them in order, in one request. Its score is the "match" on the page. Of the ways tried on 29 questions this
-    one put the expected sentence first most often. The free plan allows 500 of these a month; once they are used up, or
-    when the reranker doesn't answer, the order is that of the search by meaning. The document index gives the count."""
+    """The search by meaning finds the twenty sentences nearest a question and a reranker Pinecone hosts puts them in
+    order, in one request. When the reranker isn't used, the order is that of the search by meaning and the journal says why.
+    With `count`, only the first questions of a day are reranked. The document index gives the numbers in the line."""
 
     RERANKER, NEAREST = "bge-reranker-v2-m3", 20
+    # Pinecone's rate-limits page (docs.pinecone.io/reference/api/database-limits/rate-limits, read 2026-12-27):
+    # 500 rerank requests a month for this model on the Starter plan. The page is public.
+    A_DAY = 40
+
+    def __init__(self, gateway=None, index=config.PINECONE_INDEX, documents=config.PINECONE_DOCUMENTS, count=None):
+        super().__init__(gateway, index, documents)
+        self.count = DayCount(count, self.A_DAY) if count else None
 
     def search(self, space, words, top=5, where=None):
         if space == "stores" and not where:
             try:
-                hits = self._reranked(words, top)
+                hits = self._counted(words, top)
                 if hits:
                     return hits
             except NotConnected:
                 raise
-            except (GatewayError, KeyError, TypeError, ValueError):
-                pass
+            except (GatewayError, KeyError, TypeError, ValueError, OSError) as error:
+                said = " ".join(str(error).replace(words, "(the question)").split())[:200]
+                print(f"ask: reranker not used: {type(error).__name__}: {said}", file=sys.stderr, flush=True)
         return Memory.search(self, space, words, top, where)
+
+    def _counted(self, words, top):
+        if not self.count:
+            return self._reranked(words, top)
+        if not self.count.start():
+            print(f"ask: reranker not used: daily limit of {self.A_DAY} reached", file=sys.stderr, flush=True)
+            return []
+        hits = []
+        try:
+            hits = self._reranked(words, top)
+        finally:
+            self.count.end(bool(hits))
+        return hits
 
     def _reranked(self, words, top):
         self.prepare()
@@ -173,6 +231,31 @@ class RerankedMemory(HybridMemory):
             filed = {}
         if filed:
             among = {"sentences": sum(filed.values()), "stores": len(filed), "reranked": True}
+            hits = [{**h, "among": among} for h in hits]
+        return hits
+
+
+class MergedMemory(RerankedMemory):
+    """What the agent uses. The search by meaning finds twenty sentences, the hybrid search in the document index twenty more,
+    and the reranker puts them all in order. A store named in the question limits both searches to its sentences."""
+
+    def _reranked(self, words, top):
+        filed = self.on_file()
+        named = rules.stores_in(words, filed)
+        near = Memory.search(self, "stores", words, self.NEAREST, {"store": {"$in": named}} if named else None)
+        candidates = {}
+        for hit in near + self._fused(words, self.NEAREST, filed):
+            candidates.setdefault((hit["store"], hit["sentence"]), hit)
+        candidates = list(candidates.values())
+        if not candidates:
+            return []
+        found = self.gateway.call("pinecone", "POST", "rerank", {
+            "model": self.RERANKER, "query": words, "top_n": top, "rank_fields": ["chunk_text"], "parameters": {"truncate": "END"},
+            "documents": [{"chunk_text": in_context(h["store"], h["topic"], h["sentence"])} for h in candidates]},
+            headers={"x-pinecone-api-version": "2026-10"})
+        hits = [{**candidates[r["index"]], "score": round(r["score"], 4)} for r in found["data"]]
+        if filed:
+            among = {"sentences": sum(filed[s] for s in named or filed), "stores": len(named or filed), "reranked": True, "hybrid": True}
             hits = [{**h, "among": among} for h in hits]
         return hits
 

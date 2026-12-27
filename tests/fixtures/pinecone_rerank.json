@@ -1,0 +1,8 @@
+{
+ "model": "bge-reranker-v2-m3",
+ "data": [
+  {"index": 0, "document": {"chunk_text": "Zara gift return. What you need to bring: RETURN AND REFUND WITH A GIFT RECEIPT"}, "score": 0.008610767},
+  {"index": 1, "document": {"chunk_text": "Zara gift return. What you need to bring: Exchange or return: with the Gift Receipt you can make exchanges or returns in our Zara stores."}, "score": 0.005641909}
+ ],
+ "usage": {"rerank_units": 1}
+}

@@ -7,7 +7,7 @@ from . import circles, config, rules, tasks, wake
 from .gateway import Gateway, GatewayError
 from .limits import LimitReached, Limits
 from .pages import Library
-from .partners import DiskFiles, Ears, Model, RerankedMemory, files_for, sentence_id
+from .partners import DiskFiles, Ears, MergedMemory, Model, files_for, in_context, sentence_id
 from .records import DECIDED, Records, key, now, stamp
 
 
@@ -23,7 +23,7 @@ class Agent:
         self.library = library or Library(self.records)
         self.limits = Limits(self.records)
         self.model = model or Model(self.gateway, limits=self.limits, records=self.records)
-        self.memory = memory or RerankedMemory(self.gateway)
+        self.memory = memory or MergedMemory(self.gateway, count=config.DATA / "reranked.json")
         self.ears = ears or Ears(self.gateway)
         self.waker = waker or wake.Waker(self.records)
         self.disk = disk or DiskFiles()
@@ -209,7 +209,7 @@ class Agent:
         for c in claims:
             if c.sentence:
                 rows[sentence_id(store, c.sentence)] = {
-                    "chunk_text": f"{store} gift return. {rules.TOPICS[c.topic]}: {c.sentence}",
+                    "chunk_text": in_context(store, c.topic, c.sentence),
                     "store": store, "topic": c.topic, "sentence": c.sentence, "url": c.url, "fetched": c.fetched, "sha256": c.sha256}
         fresh = [{"_id": id, **row} for id, row in rows.items() if (id, row["fetched"]) not in self.stored]
         try:
