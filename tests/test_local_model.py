@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tests.support import STORE_PAGE, agent
 from gift_exit import app, config, rules, seed, tasks, view
-from gift_exit.agent import Refused, circle, from_copied
+from gift_exit.agent import Refused, circle, from_copied, known_name
 from gift_exit.gateway import Busy, GatewayError
 from gift_exit.partners import Model
 
@@ -195,6 +195,21 @@ class ThreeTasks(StandIn):
             "gifts": [{"item": "vacuum", "giver": "Barnaby Quill", "store": "Best Buy", "present": ["Uncle Thaddeus"]},
                       {"item": "mug", "giver": "Dave", "store": "", "present": []}, {"item": "owl", "giver": "dave", "store": "", "present": ["Ann"]}],
             "people": [{"name": "Dave", "circles": ["work"]}]})
+
+    def test_a_short_name_that_fits_one_ledger_name_becomes_it(self):
+        ledger = ["Barnaby Quill", "Cousin Ottilie", "Aunt Marigold", "Uncle Thaddeus"]
+        for name, full in (("Barnaby", "Barnaby Quill"), ("ottilie", "Cousin Ottilie"), ("Aunt Marigold", "Aunt Marigold"), ("Carol", "Carol"), ("", "")):
+            self.assertEqual(known_name(name, ledger), full, name)
+        self.assertEqual(known_name("Barnaby", [*ledger, "Barnaby Stone"]), "Barnaby")
+
+    def test_a_recorded_answer_with_a_short_name_finds_the_person_in_the_household(self):
+        # What Gemma 4 E2B on the Sprite answered in all runs of 2026-12-30 to a note that began "Barnaby from work gave me a robot vacuum".
+        found = {"gifts": [
+            {"item": "robot vacuum", "giver": "Barnaby", "how_known": "from work", "store": "Best Buy", "present": []},
+            {"item": "fondue set", "giver": "Aunt Marigold", "how_known": "aunt", "store": "Target", "present": ["Uncle Thaddeus"]}]}
+        taken = from_copied(found, [p[0] for p in seed.PEOPLE])
+        self.assertEqual([(g["giver"], g["present"]) for g in taken["gifts"]], [("Barnaby Quill", []), ("Aunt Marigold", ["Uncle Thaddeus"])])
+        self.assertEqual(taken["people"], [])
 
 
 class Pictures(StandIn):

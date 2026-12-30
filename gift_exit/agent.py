@@ -482,6 +482,16 @@ def circle(how_known, name):
     return [left] if left else []
 
 
+def known_name(name, ledger_names):
+    """The ledger's own spelling of a name. A short name counts when all its words are in exactly one ledger name."""
+    for n in ledger_names:
+        if key(n) == key(name):
+            return n
+    words = lambda text: set(re.findall(r"[^\W\d_]+", text.lower()))
+    fits = [n for n in ledger_names if words(name) and words(name) <= words(n)]
+    return fits[0] if len(fits) == 1 else name
+
+
 def from_copied(found, ledger_names):
     """What the model on the Sprite copied from a note, as `file` takes it. Only a giver new to the ledger gets an entry in
     `people`; `file` saves everyone else by name and leaves their circles alone."""
@@ -489,9 +499,10 @@ def from_copied(found, ledger_names):
     for g in found.get("gifts") if isinstance(found.get("gifts"), list) else []:
         if not isinstance(g, dict):
             continue
-        giver = _words(g.get("giver"))
+        giver = known_name(_words(g.get("giver")), ledger_names)
+        present = [known_name(n, ledger_names) for n in _list(g.get("present"))]
         gifts.append({"item": g.get("item"), "giver": giver, "store": g.get("store"),
-                      "present": [n for n in _list(g.get("present")) if key(n) != key(giver)]})
+                      "present": [n for n in present if key(n) != key(giver)]})
         if giver and key(giver) not in known:
             people.setdefault(key(giver), {"name": giver, "circles": circle(_words(g.get("how_known")), giver)})
     return {"gifts": gifts, "people": list(people.values())}
