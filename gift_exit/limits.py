@@ -6,6 +6,10 @@ from .gateway import GatewayError
 NAMES = {"note": "notes", "photo": "photos and papers", "memo": "voice memos", "model": "calls to the model"}
 
 
+def full(kind, limit):
+    return f"This page takes {limit} {NAMES[kind]} a day, and today's are used up. The count starts again at midnight UTC."
+
+
 class LimitReached(GatewayError):
     """The message is written for the owner."""
 
@@ -16,8 +20,7 @@ class Limits:
 
     def take(self, kind):
         if not self.records.take(kind, self.limits[kind]):
-            raise LimitReached(f"This page takes {self.limits[kind]} {NAMES[kind]} a day, and today's are used up. "
-                               "The count starts again at midnight UTC.")
+            raise LimitReached(full(kind, self.limits[kind]))
 
     def today(self):
         return {kind: {"name": NAMES[kind], "used": self.records.used(kind), "limit": limit}

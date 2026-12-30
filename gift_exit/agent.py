@@ -11,6 +11,37 @@ from .partners import DiskFiles, Ears, MergedMemory, Model, files_for, in_contex
 from .records import DECIDED, Records, key, now, stamp
 
 
+# What the service refuses with. The refusals that name a person or an error are worded where they are raised.
+REFUSALS = {
+    "empty note": "There is nothing in the note yet.",
+    "note needs model": "Reading a note in your own words needs the model connector, and none is connected yet. The form below takes the same facts one by one.",
+    "photo needs model": "A photo can't be read yet, because no model is connected. The form takes the same facts one by one.",
+    "kind of picture": "That kind of picture can't be read. JPEG, PNG, WebP and HEIC can.",
+    "nothing in photo": "No present could be made out in that photo. The form takes the same facts one by one.",
+    "not waiting": "That present isn't waiting to be added.",
+    "half a gift": "It needs a name for the present and the person who gave it.",
+    "no gift in note": "The note names no gift together with the person who gave it.",
+    "ledger full": "The ledger is full. Put it back to the start to make room.",
+    "memo needs ears": "Listening to a voice memo needs the Deepgram connector, which isn't connected yet.",
+    "memo needs model": "Reading what a memo says needs the model connector, and none is connected yet.",
+    "shelf full": "The file shelf is full.",
+    "no such gift": "There is no such gift.",
+    "nameless": "A person needs a name.",
+    "no date": "That date can't be read.",
+    "draft needs model": "Drafting the note needs the model connector, and none is connected yet.",
+    "no such person": "There is no such person.",
+    "not a choice": "That isn't one of the choices.",
+    "not sound": "That isn't a sound file.",
+    "no photo": "There is no photo in that form.",
+    "no address": "There is nothing at this address.",
+    "not a file": "That isn't a photo or a PDF.",
+    "large file": f"That is too large; the limit is {config.MAX_UPLOAD // 1000} KB.",
+    "large form": f"That is too large; the limit is {config.MAX_FORM // 1000} KB.",
+    "no answer": "A connected service did not answer. Try once more in a minute.",
+    **{state: f"This gift is already {state}." for state in DECIDED},
+}
+
+
 class Refused(Exception):
     """The agent will not do this; the message says why in words the owner can read."""
 
@@ -35,10 +66,9 @@ class Agent:
         """A note in the owner's words becomes gifts and people. A memo was counted when it was heard."""
         note = note.strip()
         if not note:
-            raise Refused("There is nothing in the note yet.")
+            raise Refused(REFUSALS["empty note"])
         if not self.model.ready():
-            raise Refused("Reading a note in your own words needs the model connector, and none is connected yet. "
-                          "The form below takes the same facts one by one.")
+            raise Refused(REFUSALS["note needs model"])
         if not heard:
             self.limits.take("note")
         known = [{"name": p["name"], "circles": p["circles"]} for p in self.records.people()]
@@ -49,9 +79,9 @@ class Agent:
         """A photo of a present or of its gift receipt becomes a draft for the owner to correct. Nothing is in
         the ledger until `add_from_photo`. Returns the draft's ID."""
         if not self.model.ready():
-            raise Refused("A photo can't be read yet, because no model is connected. The form takes the same facts one by one.")
+            raise Refused(REFUSALS["photo needs model"])
         if content_type not in self.model.PICTURES:
-            raise Refused("That kind of picture can't be read. JPEG, PNG, WebP and HEIC can.")
+            raise Refused(REFUSALS["kind of picture"])
         self._room(1)
         self._shelf_room()
         self.limits.take("photo")
@@ -60,7 +90,7 @@ class Agent:
         items = [{"item": _words(g["item"]), "store": rules.store_named(_words(g.get("store"))) or _words(g.get("store")),
                   "bought": _past(g.get("bought")) or ""} for g in listed if isinstance(g, dict) and _words(g.get("item"))]
         if not items:
-            raise Refused("No present could be made out in that photo. The form takes the same facts one by one.")
+            raise Refused(REFUSALS["nothing in photo"])
         for old in self.records.rows("select id from drafts where at < ?", stamp(now() - dt.timedelta(days=1))):
             self._drop_draft(old["id"])
         id = self.waiting.put(name, picture, content_type)
@@ -77,9 +107,9 @@ class Agent:
         """The owner has checked the fields, so the present goes into the ledger with its photo."""
         draft = self.draft(id)
         if not draft or not 0 <= n < len(draft["items"]) or not draft["items"][n]:
-            raise Refused("That present isn't waiting to be added.")
+            raise Refused(REFUSALS["not waiting"])
         if not _words(gift.get("item")) or not _words(gift.get("giver")):
-            raise Refused("It needs a name for the present and the person who gave it.")
+            raise Refused(REFUSALS["half a gift"])
         self._room(1, 1)
         self._shelf_room()
         kept = self._put(draft["name"], self.waiting.get(id), draft["type"])
@@ -102,7 +132,7 @@ class Agent:
         people = [p for p in found.get("people") or [] if isinstance(p, dict) and _words(p.get("name"))]
         gifts = [g for g in found.get("gifts") or [] if isinstance(g, dict) and _words(g.get("item")) and _words(g.get("giver"))]
         if not gifts:
-            raise Refused("The note names no gift together with the person who gave it.")
+            raise Refused(REFUSALS["no gift in note"])
         self._room(len(gifts), len(people))
         for p in people:
             self.records.save_person(_words(p["name"]), _list(p.get("circles")), _words(p.get("likes")),
@@ -120,13 +150,13 @@ class Agent:
 
     def _room(self, gifts, people=0):
         if len(self.records.gifts()) + gifts > config.MAX_GIFTS or len(self.records.people()) + people > config.MAX_PEOPLE:
-            raise Refused("The ledger is full. Put it back to the start to make room.")
+            raise Refused(REFUSALS["ledger full"])
 
     def hear(self, audio, content_type):
         if not self.ears.ready():
-            raise Refused("Listening to a voice memo needs the Deepgram connector, which isn't connected yet.")
+            raise Refused(REFUSALS["memo needs ears"])
         if not self.model.ready():
-            raise Refused("Reading what a memo says needs the model connector, and none is connected yet.")
+            raise Refused(REFUSALS["memo needs model"])
         self.limits.take("memo")
         return self.ears.hear(audio, content_type)
 
@@ -141,7 +171,7 @@ class Agent:
 
     def _shelf_room(self):
         if len(self.records.rows("select id from files")) >= config.MAX_FILES:
-            raise Refused("The file shelf is full.")
+            raise Refused(REFUSALS["shelf full"])
 
     def _put(self, name, body, content_type):
         shelf = files_for(self.gateway)
@@ -156,9 +186,9 @@ class Agent:
     def _gift(self, id, open_only=False):
         gift = self.records.gift(id)
         if not gift:
-            raise Refused("There is no such gift.")
+            raise Refused(REFUSALS["no such gift"])
         if open_only and gift["state"] in DECIDED:
-            raise Refused(f"This gift is already {gift['state']}.")
+            raise Refused(REFUSALS[gift["state"]])
         return gift
 
     # the way back to the store
@@ -283,14 +313,15 @@ class Agent:
 
     def add_person(self, name, person_circles, likes, occasion="", day=""):
         if not _words(name):
-            raise Refused("A person needs a name.")
+            raise Refused(REFUSALS["nameless"])
         self._room(0, 1)
-        self.records.save_person(_words(name, 60), _list(person_circles), _words(likes),
-                                 [{"name": _words(occasion, 60), "date": _day(day)}] if _words(occasion) and _day(day) else [])
+        id = self.records.save_person(_words(name, 60), _list(person_circles), _words(likes),
+                                      [{"name": _words(occasion, 60), "date": _day(day)}] if _words(occasion) and _day(day) else [])
         try:
             self.remember_people()
         except GatewayError:
             pass  # the people stay in the ledger; the next save sends them again
+        return id
 
     def remember_people(self):
         rows = [{"_id": f"person-{p['id']}", "chunk_text": p["likes"], "person": str(p["id"])}
@@ -332,7 +363,7 @@ class Agent:
     def set_last_day(self, gift_id, day):
         self._gift(gift_id, open_only=True)
         if not _day(day):
-            raise Refused("That date can't be read.")
+            raise Refused(REFUSALS["no date"])
         self.records.set_gift(gift_id, last_day=_day(day), last_day_from="you")
         self.records.note(gift_id, "last day", {"day": _day(day)})
         return self.watch(gift_id)
@@ -345,7 +376,7 @@ class Agent:
         if not self.model.ready():
             if quietly:
                 return None
-            raise Refused("Drafting the note needs the model connector, and none is connected yet.")
+            raise Refused(REFUSALS["draft needs model"])
         giver = self.records.person(gift["giver_id"])
         try:
             note = _words(self.model.ask(tasks.THANK, {"gift": gift["item"], "giver": giver["name"],
@@ -368,7 +399,7 @@ class Agent:
         """The owner picks a person and an occasion; the Sprite wakes on that day."""
         gift, person = self._gift(gift_id, open_only=True), self.records.person(person_id)
         if not person:
-            raise Refused("There is no such person.")
+            raise Refused(REFUSALS["no such person"])
         why = self.refusals(gift, person)
         if why:
             self.records.note(gift_id, "refused", {"person": person["name"], "why": why})
@@ -390,7 +421,7 @@ class Agent:
         """Records that the gift went to someone. The circle rule runs here too."""
         gift, person = self._gift(gift_id, open_only=True), self.records.person(person_id)
         if not person:
-            raise Refused("There is no such person.")
+            raise Refused(REFUSALS["no such person"])
         why = self.refusals(gift, person)
         if why and not already:
             self.records.note(gift_id, "refused", {"person": person["name"], "why": why})
@@ -401,7 +432,7 @@ class Agent:
     def decide(self, gift_id, state, more=None):
         self._gift(gift_id, open_only=True)
         if state not in DECIDED:
-            raise Refused("That isn't one of the choices.")
+            raise Refused(REFUSALS["not a choice"])
         self.records.set_gift(gift_id, state=state)
         self.records.note(gift_id, "decided", {"state": state, **(more or {})})
         return self.waker.clear(gift_id)

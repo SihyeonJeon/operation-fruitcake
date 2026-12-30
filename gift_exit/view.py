@@ -1,6 +1,14 @@
 """The state of the ledger as plain data. The page and /state.json both read this."""
+import datetime as dt
+
 from . import config, rules
 from .records import DECIDED
+
+
+def day(text):
+    """2027-03-25 as 25 March 2027. Takes a full timestamp too."""
+    found = dt.date.fromisoformat(text[:10])
+    return f"{found.day} {found:%B %Y}"
 
 
 def _person(agent, id, names):

@@ -10,8 +10,8 @@ from email.parser import BytesParser
 from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, frame_a, page, seed, sweater, view
-from .agent import Agent, Refused
+from . import config, frame_a, messages, page, seed, sweater, view
+from .agent import REFUSALS, Agent, Refused
 from .gateway import GatewayError
 from .limits import LimitReached
 from .records import stamp
@@ -115,11 +115,13 @@ class Handler(BaseHTTPRequestHandler):
                     AGENT.waker.sync()
             finally:
                 WRITING.release()
-        said = asked.get("said", "")[:400]
+        said = asked.get("said", "")[:messages.LONGEST]
+        plain = config.LOOK == "plain"  # shows the text as it came
+        heard = lambda place, gift=None: said if plain else messages.known(AGENT, said, place, gift)
         if url.path == "/":
-            return self.show("home", view.state(AGENT), said, offer_form=asked.get("form") == "typed")
+            return self.show("home", view.state(AGENT), heard("home"), offer_form=asked.get("form") == "typed")
         if url.path == "/sweater":
-            if config.LOOK == "plain":
+            if plain:
                 return self.packed(sweater.show(view.state(AGENT)).encode())
             return self.show("sweater", view.state(AGENT))
         if url.path == "/sweater.css":
@@ -127,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/state.json":
             return self.reply(200, json.dumps(view.state(AGENT, full=True), ensure_ascii=False, indent=1), "application/json; charset=utf-8")
         if url.path == "/people":
-            return self.show("people", view.state(AGENT))
+            return self.show("people", view.state(AGENT), **({} if plain else {"message": heard("people")}))
         if url.path == "/ask":
             question = asked.get("q", "").strip()[:200]
             if not question:
@@ -143,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
         found = re.fullmatch(r"/photo/([0-9a-f]{32})", url.path)
         draft = AGENT.draft(found.group(1)) if found else None
         if draft:
-            return self.show("photo", draft, view.state(AGENT), said)
+            return self.show("photo", draft, view.state(AGENT), heard("photo"))
         found = re.fullmatch(r"/evidence/([0-9a-f]{64})", url.path)
         if found:
             return self.evidence(found.group(1), asked.get("q", ""))
@@ -152,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             state = view.state(AGENT, full=True)
             row = next((g for g in state["gifts"] if g["id"] == int(found.group(1))), None)
             if row:
-                return self.show("gift", row, state, said)
+                return self.show("gift", row, state, heard("gift", AGENT.records.gift(row["id"])))
         self.show("problem", "Not here", "There is nothing at this address.", status=404)
 
     def evidence(self, digest, quoted):
@@ -171,10 +173,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             size = -1
         kind = self.headers.get("Content-Type", "")
-        limit = config.MAX_UPLOAD if kind.startswith("multipart/form-data") else 20_000
+        limit, large = (config.MAX_UPLOAD, "large file") if kind.startswith("multipart/form-data") else (config.MAX_FORM, "large form")
         if not 0 <= size <= limit:
             self.close_connection = True
-            raise Refused(f"That is too large; the limit is {limit // 1000} KB.")
+            raise Refused(REFUSALS[large])
         body = self.rfile.read(size)
         if not kind.startswith("multipart/form-data"):
             return {k: v[0].strip() for k, v in urllib.parse.parse_qs(body.decode("utf-8", "replace")).items()}
@@ -200,11 +202,12 @@ class Handler(BaseHTTPRequestHandler):
             with WRITING:
                 back, said = self.act(path, fields, found, read) or (back, "")
         except Refused as no:
+            messages.remember(str(no))
             return self.go(back, str(no), **more)
         except LimitReached as full:
             return self.go(back, str(full), **more)
         except GatewayError:
-            return self.go(back, "A connected service did not answer. Try once more in a minute.", **more)
+            return self.go(back, REFUSALS["no answer"], **more)
         except Exception as error:
             print(stamp(), path, repr(error), flush=True)
             return self.show("problem", "That failed", "Something broke on this side. What was saved before that is still there.", status=500)
@@ -223,61 +226,73 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/memo":
             memo = upload("memo")
             if not memo or not memo[1].startswith("audio/"):
-                raise Refused("That isn't a sound file.")
+                raise Refused(REFUSALS["not sound"])
             return self.added(AGENT.read_note(AGENT.hear(memo[2], memo[1])[:4000], heard=True))
         if path == "/photo":
             photo = upload("photo")
             if not photo:
-                raise Refused("There is no photo in that form.")
+                raise Refused(REFUSALS["no photo"])
             return f"/photo/{AGENT.read_photo(photo[2], photo[1], photo[0], text('note')[:160])}", ""
         if read:
             ids = AGENT.add_from_photo(read.group(1), number("n"), {"name": text("giver"), "circles": text("circles").split(",")}, {
                 "item": text("item"), "giver": text("giver"), "store": text("store"), "received": text("received"),
                 "bought": text("bought"), "present": text("present").split(","), "said": text("said")})
             there = self.added(ids)
-            return (f"/photo/{read.group(1)}", frame_a.MORE) if AGENT.draft(read.group(1)) else there
+            return (f"/photo/{read.group(1)}", messages.MORE) if AGENT.draft(read.group(1)) else there
         if path == "/gift":
             return self.added(AGENT.file({
                 "people": [{"name": text("giver"), "circles": text("circles").split(",")}],
                 "gifts": [{"item": text("item"), "giver": text("giver"), "store": text("store"), "received": text("received"),
                            "present": text("present").split(","), "said": text("said")}]}))
         if path == "/person":
-            AGENT.add_person(text("name"), text("circles").split(","), text("likes"), text("occasion"), text("date"))
-            return "/people", ""
+            id = AGENT.add_person(text("name"), text("circles").split(","), text("likes"), text("occasion"), text("date"))
+            return "/people", self.done(messages.saved(AGENT.records.person(id)["name"]))
         if path == "/reset":
             seed.plant(AGENT)
-            return "/", frame_a.RESET
+            return "/", messages.RESET
         if not found:
-            raise Refused("There is nothing at this address.")
+            raise Refused(REFUSALS["no address"])
         id, action = int(found.group(1)), found.group(2)
-        here, problem = f"/gift/{id}", ""
+        here, problem, said = f"/gift/{id}", "", lambda g: ""
         if action == "work":
-            problem = AGENT.work_out(id)
+            problem, said = AGENT.work_out(id), lambda g: messages.CHECKED
         elif action == "day":
-            problem = AGENT.set_last_day(id, text("day"))
+            problem, said = AGENT.set_last_day(id, text("day")), messages.last_day
         elif action == "decide":
             if text("state") not in ("returned", "kept"):
-                raise Refused("That isn't one of the choices.")
-            problem = AGENT.decide(id, text("state"))
+                raise Refused(REFUSALS["not a choice"])
+            problem, said = AGENT.decide(id, text("state")), messages.decided
         elif action == "plan":
             problem = AGENT.plan(id, number("person"), text("day"))
+            said = lambda g: messages.planned(g, AGENT.records.person(g["planned_for"])["name"])
         elif action == "give":
             problem = AGENT.give(id, number("person"), already=text("already") == "1")
+            said = lambda g: messages.decided(g, AGENT.records.person(g["passed_to"])["name"])
         elif action == "thanks":
             AGENT.thank(id, text("said"))
         elif action == "file":
             file = upload("file")
             if not file or not re.match(r"image/|application/pdf$", file[1]):
-                raise Refused("That isn't a photo or a PDF.")
+                raise Refused(REFUSALS["not a file"])
             AGENT.keep_file(id, "photo" if file[1].startswith("image/") else "paperwork", file[0], file[2], file[1])
-            return here, frame_a.KEPT
-        return here, f"Saved, but the wake-up could not be scheduled: {problem}" if problem else ""
+            return here, messages.KEPT
+        return here, self.unscheduled(problem) if problem else self.done(said(AGENT.records.gift(id)))
 
     @staticmethod
-    def added(ids):
-        for id in ids:
-            problem = AGENT.work_out(id)
-        return (f"/gift/{ids[0]}", "") if len(ids) == 1 else ("/#gifts", "")
+    def done(text):
+        """A confirmation. The plain pages never had these."""
+        return "" if config.LOOK == "plain" else text
+
+    @staticmethod
+    def unscheduled(problem):
+        text = messages.UNSCHEDULED + problem
+        messages.remember(text)
+        return text
+
+    def added(self, ids):
+        problems = [p for p in map(AGENT.work_out, ids) if p]
+        there = f"/gift/{ids[0]}" if len(ids) == 1 else "/#gifts"
+        return there, self.done(self.unscheduled(problems[0]) if problems else messages.opened(len(ids)))
 
 
 class Server(ThreadingHTTPServer):

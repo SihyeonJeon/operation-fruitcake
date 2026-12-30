@@ -9,7 +9,7 @@ import urllib.request
 from html import escape
 
 from tests.support import agent
-from gift_exit import app, config, frame_a, page, seed, sweater, view
+from gift_exit import app, config, frame_a, messages, page, seed, sweater, view
 from gift_exit.sweater import drawing
 
 
@@ -161,13 +161,14 @@ class Served(unittest.TestCase):
         self.assertIn('<p class="refusal" role="alert">There is nothing at this address.</p>', gone.exception.read().decode())
 
     def test_a_refusal_is_red_and_a_success_is_not(self):
-        for said, red in ((frame_a.RESET, False), ("This page takes 20 photos and papers a day, and today's are used up.", True)):
+        for said, red in ((messages.RESET, False), ("This page takes 20 photos and papers a day, and today's are used up. The count starts again at midnight UTC.", True)):
             html = self.get("/?" + urllib.parse.urlencode({"said": said})).read().decode()
             self.assertIn('<p role="status"' + (' class="refusal">' if red else ">") + escape(said), html)
 
 
 class Same(unittest.TestCase):
-    """The forms lead where the plain pages' forms lead, with the same fields. Only the voice memo is left out."""
+    """The forms lead where the plain pages' forms lead, with the same fields. The voice memo is left out, and so is each form
+    that needs a model while none is connected."""
 
     def forms(self, html):
         found = []
@@ -177,12 +178,19 @@ class Same(unittest.TestCase):
             found.append((action, fields, limits))
         return sorted(found)
 
-    def check(self, name, *args):
+    def check(self, name, *args, without="/memo$"):
         self.assertEqual(self.forms(frame_a.render("h", *getattr(frame_a, name)(*args))),
-                         [f for f in self.forms(getattr(page, name)(*args)) if f[0] != "/memo"], name)
+                         [f for f in self.forms(getattr(page, name)(*args)) if not re.match(without, f[0])], name)
+
+    def test_the_forms_without_a_model(self):
+        a = agent()
+        seed.plant(a)
+        state = view.state(a, full=True)
+        for name, args in (("home", (state,)), ("people", (state,)), *(("gift", (g, state)) for g in state["gifts"])):
+            self.check(name, *args, without="/(memo|note|photo)$|/gift/[0-9]+/thanks$")
 
     def test_the_forms(self):
-        a = agent()
+        a = agent(["gemini"])
         self.check("home", view.state(a))
         seed.plant(a)
         a.set_last_day(12, "2028-01-02")
@@ -206,8 +214,7 @@ class Case(unittest.TestCase):
         html, g = self.shown(1)
         heads = re.findall(r"<h[23][^>]*>(.*?)</h", html)
         self.assertEqual(heads, ["The way back to the store", "Routes that leave the giver out of the money", "Ways to stay away from",
-                                 "What the store's page says", "What people report", "A new home", "Not eligible", "Before it leaves the house", "Cover story",
-                                 "Close the case", "Case history"])
+                                 "What the store's page says", "What people report", "A new home", "Not eligible", "Before it leaves the house", "Close the case", "Case history"])
         for c in g["way_back"]["claims"]:
             if c["sentence"]:
                 self.assertIn(f'<td><b>The store\'s page says</b> “{escape(c["sentence"])}”', html)

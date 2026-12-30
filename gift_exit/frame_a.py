@@ -1,8 +1,8 @@
 """The site as plain official form pages with the sweater on the first one. Like page.py it draws the data of view.py and
 decides nothing. GIFT_EXIT_LOOK picks between the two. The values in data/frame_a.css are measured on USWDS, VA.gov and GOV.UK.
 
-Each page is a function that returns (title, body, the address its side link points to); `render` puts the frame around it."""
-import datetime as dt
+Each page is a function that returns (title, body, the address its side link points to, and for a page below one of those
+the address of that one); `render` puts the frame around it. A `message` is a messages.Message or None."""
 import hashlib
 from functools import lru_cache
 from html import escape as e
@@ -12,6 +12,7 @@ from random import Random
 from . import config, page, rules
 from .garment import fringe
 from .sweater import drawing
+from .view import day
 
 DATA = Path(__file__).parent / "data"
 FILES = {"/a/style.css": ("frame_a.css", "text/css; charset=utf-8"),
@@ -19,8 +20,8 @@ FILES = {"/a/style.css": ("frame_a.css", "text/css; charset=utf-8"),
          "/a/bold.woff2": ("fonts/PublicSans-Bold.woff2", "font/woff2")}
 CHECK_INS = 3
 SILENT = "The store's page does not say."
-# What the service says when something worked. Anything else it says is a refusal or a limit, and is set in red.
-KEPT, RESET, MORE = "Kept with the gift.", "The invented household is back as it was.", "Added. There is more in this photo."
+READS_ONE = '<p class="wait">This reads the store\'s pages and can take up to 5 seconds.</p>'
+READS_ALL = '<p class="wait">This reads every store\'s pages again and can take up to 15 seconds.</p>'
 # The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high, and the strip is
 # long enough for a window 1920 px wide, where it is 28 px high.
 LONG, DROP, LONGEST = 6400, 93, 84
@@ -58,12 +59,6 @@ def style():
 
 
 # --- pieces
-
-def day(text):
-    """2027-03-25 as 25 March 2027. Takes a full timestamp too."""
-    found = dt.date.fromisoformat(text[:10])
-    return f"{found.day} {found:%B %Y}"
-
 
 def moment(text, seconds=False, zone=" UTC"):
     return f'<time datetime="{e(text)}">{day(text)}, {e(text[11:19 if seconds else 16])}{zone}</time>'
@@ -113,11 +108,11 @@ def form(action, inside, words, main=False, files=False):
     return f'<form method="post" action="{e(action)}"{kind}>{inside}<p class="row">{button(words, main)}</p></form>'
 
 
-def notice(text, more=""):
+def notice(message, more=""):
     """What the service answered to the last form."""
-    if not text:
+    if not message:
         return ""
-    return f'<p role="status"{"" if text in (KEPT, RESET, MORE) else " class={0}refusal{0}".format(chr(34))}>{e(text)}{more}</p>'
+    return f'<p role="status"{"" if message.done else " class={0}refusal{0}".format(chr(34))}>{e(message.text)}{more}</p>'
 
 
 def status(g):
@@ -139,11 +134,12 @@ def occasion(o):
     return f'{e(o["name"])}, {day(o["date"])}' if o else "no occasion recorded"
 
 
-def render(host, title, body, here=None):
+def render(host, title, body, here=None, under=None):
     """The frame of every page. `here` is None on the home page, which has no side navigation."""
     name = e(config.PRODUCT_NAME)
     if here is not None:
-        side = "".join(f'<li><a href="{to}"{" aria-current={0}page{0}".format(chr(34)) if to == here else ""}>{words}</a></li>' for to, words in SIDE)
+        mark = {here: ' aria-current="page"', under: ' aria-current="true"'}
+        side = "".join(f'<li><a href="{to}"{mark.get(to, "")}>{words}</a></li>' for to, words in SIDE)
         body = f'<div class="columns"><nav class="side"><ul>{side}</ul></nav><main>{body}</main></div>'
     else:
         body = f"<main>{body}</main>"
@@ -192,27 +188,28 @@ def check_ins(s):
 
 
 def intake(s):
-    used = ", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for kind, x in s["limits"].items() if kind != "memo")
-    off = [words for words, on in (("the model", s["connected"]["model"]), ("Pinecone", s["connected"]["pinecone"])) if not on]
+    model = s["connected"]["model"]
+    used = ", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for kind, x in s["limits"].items() if kind in (("note", "photo", "model") if model else ("photo",)))
     note = ('<textarea name="note" maxlength="2000" required aria-labelledby="tell" '
             'placeholder="Aunt Carol gave me a waffle maker from Target and Dave from work gave me a candle"></textarea>')
     photo = ('<p><label>The present or its gift receipt <input type="file" name="photo" '
              'accept="image/jpeg,image/png,image/webp,image/heic,image/heif" required></label></p>'
              '<p><label>Anything to add <input name="note" maxlength="160"></label></p><p>You check every field before the gift is added.</p>')
-    return f"""<h2 id="new">Open a new case</h2>
+    by_model = f"""
 <h3 id="tell">Tell it in your own words</h3>
 {form("/note", note, "Read the note", main=True)}
 <h3>Or send a photo</h3>
-{form("/photo", photo, "Read the photo", files=True)}
-<h3 id="typed">Or fill in the form</h3>
-{form("/gift", facts(), "Add to the file", main=True)}{page.store_names(s)}
+{form("/photo", photo, "Read the photo", files=True)}""" if model else ""
+    return f"""<h2 id="new">Open a new case</h2>{by_model}
+<h3 id="typed">{"Or fill" if model else "Fill"} in the form</h3>
+{form("/gift", facts(), "Add to the file", main=True)}{READS_ONE}{page.store_names(s)}
 <p>Used today: {e(used)}.</p>
 <p id="reset">The household on this page is invented. Anyone can write to it, and anyone can put it back as it was.</p>
-{form("/reset", "", "Reset the household")}
-{f'<p class="refusal">Not connected yet: {e(", ".join(off))}.</p>' if off else ""}"""
+{form("/reset", "", "Reset the household")}{READS_ALL}
+{"" if s["connected"]["pinecone"] else '<p class="refusal">Not connected yet: Pinecone.</p>'}"""
 
 
-def home(s, message="", offer_form=False):
+def home(s, message=None, offer_form=False):
     woke = "".join(f'<li>{moment(j["at"])}: {e(j["text"])}</li>' for j in s["journal"])
     return "", f"""
 <h1>{e(config.PRODUCT_NAME)}</h1>
@@ -309,7 +306,7 @@ def close(g, s):
     people = page.options([p for p in s["people"] if p["id"] != g["giver"]["id"]], "choose")
     decide = lambda state, words, main: (f'<form method="post" action="{here}/decide"><input type="hidden" name="state" value="{state}">{button(words, main)}</form>')
     return "".join((
-        form(f"{here}/work", "", "Work it out again"),
+        form(f"{here}/work", "", "Work it out again") + READS_ONE,
         form(f"{here}/day", '<p><label>Last day, if you know better <input type="date" name="day" required></label></p>', "Set the last day"),
         f'<div class="row">{decide("returned", "I returned it", True)}{decide("kept", "I\'m keeping it", False)}</div>',
         form(f"{here}/give", f'<p><label>Given to <select name="person" required>{people}</select></label></p>'
@@ -326,7 +323,25 @@ def last_day(g):
     return f'{day(g["last_day"]["day"])}<br>{e(how)}'
 
 
-def gift(g, s, message=""):
+def event(h):
+    """One line of a gift's history as a sentence. A kind that isn't here reads as on the plain page."""
+    kind, b = h["kind"], h["body"]
+    if kind == "added":
+        return f'Case opened. Given by {b["giver"]}.'
+    if kind == "last day":
+        return f'Last day set to {day(b["day"])}.'
+    if kind == "planned":
+        return f'Planned for {b["person"]} on {day(b["day"])}.'
+    if kind == "refused":
+        return f'Not given to {b["person"]}. {" ".join(b["why"])}'
+    if kind == "decided":
+        return f'Marked as {b["state"]}.' + (f' To {b["to"]}.' if b.get("to") else "")
+    if kind == "thank-you":
+        return "Thank-you note drafted."
+    return f"{kind}: {page._event(b)}"
+
+
+def gift(g, s, message=None):
     note = g["thank_you"]
     out = [f'<h1>{e(g["item"])}</h1>{notice(message)}', record((
         ("Case", f'{g["id"]:04d}'), ("Given by", e(g["giver"]["name"])),
@@ -336,27 +351,28 @@ def gift(g, s, message=""):
         f'<h2 id="back">The way back to the store</h2>{way_back(g["way_back"])}']
     if g["way_on"]:
         out.append(f'<h2 id="on">A new home</h2>{new_home(g)}')
-    out.append('<h2 id="thanks">Cover story</h2><p>A thank-you note that says only what you said you liked.</p>'
-               + form(f'/gift/{g["id"]}/thanks', '<p><label>What you liked about it <input name="said" maxlength="400"></label></p>', "Draft it", main=True)
-               + (record((("Draft", e(note["note"])),)) if note else ""))
+    if s["connected"]["model"]:
+        out.append('<h2 id="thanks">Cover story</h2><p>A thank-you note that says only what you said you liked.</p>'
+                   + form(f'/gift/{g["id"]}/thanks', '<p><label>What you liked about it <input name="said" maxlength="400"></label></p>', "Draft it", main=True)
+                   + (record((("Draft", e(note["note"])),)) if note else ""))
     if g["open"]:
         out.append(f'<h2 id="decide">Close the case</h2>{close(g, s)}')
     if g["files"]:
         out.append("<h2>Files</h2><ul>" + "".join(f'<li>{e(f["name"])}, kept on {e(f["place"])}</li>' for f in g["files"]) + "</ul>")
     out.append("<h2>Case history</h2>" + listed(("When (UTC)", "What happened"), [
-        (moment(h["at"], zone=""), f'{e(h["kind"])}: {e(page._event(h["body"]))}') for h in g["history"]], named=False))
-    return g["item"], "".join(out), ""
+        (moment(h["at"], zone=""), e(event(h))) for h in g["history"]], named=False))
+    return g["item"], "".join(out), "", "/"
 
 
 # --- the other pages
 
-def people(s):
+def people(s, message=None):
     rows = [(e(p["name"]), e(", ".join(p["circles"]) or "none recorded"), e(p["likes"]), occasion(p["next_occasion"])) for p in s["people"]]
     fields = ('<p><label>Name <input name="name" required maxlength="60"></label></p><p><label>Circles <input name="circles" maxlength="120"></label></p>'
               '<p><label>Likes <input name="likes" maxlength="160"></label></p><p><label>Occasion <input name="occasion" maxlength="60"></label> '
-              '<label>on <input type="date" name="date"></label></p>')
+              '<label>Date of the occasion <input type="date" name="date"></label></p>')
     return "Known associates", (
-        "<h1>Known associates</h1><p>The handler never rehomes a gift inside the giver's circles.</p>"
+        f"<h1>Known associates</h1>{notice(message)}<p>The handler never rehomes a gift inside the giver's circles.</p>"
         + listed(("Name", "Circles", "Likes", "Next occasion"), rows) + "<h2>Add a person, or something new about one</h2>"
         + form("/person", fields, "Save", main=True)), "/people"
 
@@ -395,7 +411,7 @@ def evidence(found, times, size, place):
     return f"On file: {found.store}", "".join(out), ""
 
 
-def photo(draft, s, message=""):
+def photo(draft, s, message=None):
     """What the model read in a photo, with every field open to correction."""
     forms = "".join(form(f'/photo/{draft["id"]}/add', f'<input type="hidden" name="n" value="{n}">'
                          + facts({**g, "said": draft["note"], "received": draft["at"][:10]}, bought=True), "Add it", main=True)

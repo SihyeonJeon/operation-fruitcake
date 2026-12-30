@@ -36,6 +36,7 @@ h3 { font-size: 22.08px; line-height: 28.704px; font-weight: 700; margin: 33.12p
 h1, h2, h3, main li { overflow-wrap: anywhere; }
 main p { font-size: 16px; line-height: 25.6px; margin: 16px 0 0; max-width: 700px; }
 main :is(h1, h2, h3) + p { margin-top: 4px; }
+main p.wait { margin: 8px 0 0; }
 main p.refusal { color: var(--red); line-height: 22px; margin: 16px 0 0; }
 main .intro { font-size: 22.08px; line-height: 37.536px; margin: 22.08px 0; }
 .sweater { margin-top: 16px; }

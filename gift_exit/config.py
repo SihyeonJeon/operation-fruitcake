@@ -30,6 +30,7 @@ MAX_AUTOMATIONS = 9  # a Sprite allows 10; one is left for the owner
 MAX_GIFTS = 60
 MAX_PEOPLE = 120
 MAX_UPLOAD = 8 * 1024 * 1024
+MAX_FORM = 20_000
 MAX_FILES = 60
 # Uses a day, counted in UTC. GIFT_EXIT_LIMIT_MODEL=300 in the environment changes one.
 DAY_LIMITS = {kind: int(os.environ.get(f"GIFT_EXIT_LIMIT_{kind.upper()}", usual))

@@ -4,7 +4,7 @@ A personal agent for the presents its owner did not want. Tell it who gave you w
 
 - the way back to the store that leaves the giver out of the refund, and the last day for it;
 - a person outside the giver's circles who would like the thing, with the occasion and the date;
-- a draft of the thank-you note.
+- a draft of the thank-you note. This works once a model connector is granted.
 
 It runs on a Fly.io Sprite, sleeps, and wakes on the days that matter for a present that is still undecided.
 
@@ -89,13 +89,12 @@ The records, the addresses and the forms' fields are the same in both. The typef
 | Sprite disk | One SQLite file with people, presents and every decision, plus the fetched pages, photos and paperwork |
 | `sprite-env automation` | One wake-up a week before the last day, or on the day a present is due to go out. Set and deleted from inside the Sprite, with no token on it |
 | Pinecone connector | Store sentences, found by hybrid search and by meaning and put in order by a hosted reranker, and people's likes, matched against a present. People are stored there as a number and what they like |
-| Model connector (Gemini) | Reads a note, a photo of a present or its gift receipt (you check every field before it is added), and a store's pages; suggests people; drafts the thank-you |
+| Model connector (Gemini) | Works once it is granted. Reads a note, a photo of a present or its gift receipt (you check every field before it is added), and a store's pages; suggests people; drafts the thank-you |
 
 The agent asks the gateway which connectors it has been granted and uses those. A call sent in the first moments
 after a sleep can answer 502. It is sent once more, and calls wait for the warm-up, a small call made when a request arrives after a
-pause. The live page lists the ones that are
-not connected. Without a model, presents are entered in a form, word patterns pick the store sentences, and Pinecone
-ranks the people.
+pause. The live page runs without a model today: gifts are entered in the form, word patterns pick the store sentences, and
+Pinecone ranks the people. The forms that need a model appear once one is connected.
 
 ## Stores
 
@@ -109,9 +108,9 @@ Macy's, Nike, REI and H&M.
 
 ## Limits on the public page
 
-Anyone can write to the live page. In one day (UTC) it takes 40 notes, 20 photos and papers and 200 calls to
-the model, and it says so when one of them is used up. The count and the check are one SQL statement, so requests that arrive
-together can't pass the limit. Questions already answered in the last two days are answered from disk. `GIFT_EXIT_LIMIT_MODEL`
+Anyone can write to the live page. In one day (UTC) it takes 20 photos and papers, and it says so when they are
+used up. With a model connected it also takes 40 notes and makes 200 calls to the model. The count and the check are one
+SQL statement, so requests that arrive together can't pass the limit. Questions already answered in the last two days are answered from disk. `GIFT_EXIT_LIMIT_MODEL`
 and its siblings change the numbers.
 
 ## Run it
