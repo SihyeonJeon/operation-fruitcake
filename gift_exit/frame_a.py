@@ -160,7 +160,15 @@ def render(host, title, body, here=None, under=None, local_model=""):
 
 # --- home
 
-DOCKET = ("Case", "Gift", "Given by", "Store", "Status", "Last day to return")
+DOCKET = ("Case", "Gift", "Given by", "Store", "The refund", "Status", "Last day to return")
+
+
+REFUND = {"giver told": "Can go to the giver, and the store tells them", "giver": "Can go to the giver", "you": "Reaches you", "silent": SILENT}
+
+
+def refund(g):
+    """Where the store's page sends the money for a gift still in custody, in the fewest words."""
+    return REFUND.get(g.get("refund"), "")
 
 
 def docket(gifts):
@@ -170,7 +178,7 @@ def docket(gifts):
     rows = []
     for g in sorted(gifts, key=lambda g: (g["last_day"] is None, (g["last_day"] or {}).get("day"), g["id"])):
         case = f'{g["id"]:04d}'
-        rest = (e(g["giver"]["name"]), e(g["store"] or "store unknown"), e(status(g)), day(g["last_day"]["day"]) if g["last_day"] else SILENT)
+        rest = (e(g["giver"]["name"]), e(g["store"] or "store unknown"), refund(g), e(status(g)), day(g["last_day"]["day"]) if g["last_day"] else SILENT)
         rows.append(f'<tr><td class="wide">{case}</td><td class="name"><a href="/gift/{g["id"]}">{e(g["item"])}</a>'
                     f'<span class="narrow"><b>Case</b> {case}</span></td>'
                     + "".join(f"<td><b>{name}</b> {cell}</td>" for name, cell in zip(DOCKET[2:], rest)) + "</tr>")
@@ -257,12 +265,27 @@ def routes(b):
 
 
 def answers(b):
+    """One row a question. A sentence about the money that already stands under a route above isn't said twice. Under
+    each sentence stands the way to the agent's copy of its place; the pages and the hours they were read stand once,
+    under the table."""
+    above = {r["sentence"] for r in (*b["quiet"], *b["loud"])}
+    shown = [c for c in b["claims"] if c["sentence"] and (c["topic"] != "money" or c["sentence"] not in above)]
+    where = lambda c: f'<a href="{e(page.proof(c))}">See it where the agent read it</a>' if c.get("on_show", True) else source(c)
     rows = []
     for topic, label in rules.TOPICS.items():
-        for c in (c for c in b["claims"] if c["topic"] == topic):
+        said = []
+        for c in (c for c in shown if c["topic"] == topic):
             doubt = f'<br>It can\'t be told from the sentence whether this covers the gift. {e(c["why"])}' if c["covers"] == "unsure" else ""
-            rows.append((label, quoted(c["sentence"]) + doubt if c["sentence"] else e(c["statement"]), source(c) if c["sentence"] else ""))
-    out = ["<h3>What the store's page says</h3>", listed(("Question", SAYS, "Source"), rows)]
+            said.append(f'<li>{quoted(c["sentence"])}{doubt}<br>{where(c)}</li>')
+        plain = next((e(c["statement"]) for c in b["claims"] if c["topic"] == topic and not c["sentence"]), "")
+        if said or plain:
+            rows.append((label, f'<ul class="said">{"".join(said)}</ul>' if said else plain))
+    out = ["<h3>What the store's page says</h3>", listed(("Question", SAYS), rows, kind="list grouped")]
+    read = {c["url"]: c["fetched"] for c in shown if c.get("on_show", True)}
+    if len(read) == 1:
+        out.append("".join(f'<p>Read from {link(url, "the store\'s page")} on {moment(at)}.</p>' for url, at in read.items()))
+    elif read:
+        out.append("<p>Read from these pages of the store:</p><ul>" + "".join(f"<li>{link(url, url)}, {moment(at)}</li>" for url, at in read.items()) + "</ul>")
     if b["other_goods"]:
         n, why = len(b["other_goods"]), " ".join(dict.fromkeys(b["other_goods"]))
         out.append(f'<p>{n} more {"sentence gives a day" if n == 1 else "sentences give days"} for other goods. {e(why)}</p>')
