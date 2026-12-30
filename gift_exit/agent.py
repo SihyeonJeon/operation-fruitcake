@@ -133,6 +133,8 @@ class Agent:
         gifts = [g for g in found.get("gifts") or [] if isinstance(g, dict) and _words(g.get("item")) and _words(g.get("giver"))]
         if not gifts:
             raise Refused(REFUSALS["no gift in note"])
+        things = {key(_words(g["item"])) for g in gifts}  # a model sometimes lists the present itself as a person
+        people = [p for p in people if key(_words(p["name"])) not in things]
         self._room(len(gifts), len(people))
         for p in people:
             self.records.save_person(_words(p["name"]), _list(p.get("circles")), _words(p.get("likes")),
@@ -141,7 +143,7 @@ class Agent:
         ids = []
         for g in gifts:
             giver = self.records.save_person(_words(g["giver"]))
-            present = [self.records.save_person(n) for n in _list(g.get("present"))]
+            present = [self.records.save_person(n) for n in _list(g.get("present")) if key(n) not in things]
             store = _words(g.get("store"))
             ids.append(self.records.add_gift(_words(g["item"]), giver, rules.store_named(store) or store,
                                              _day(g.get("received")), present, _words(g.get("said")), _past(g.get("bought"))))

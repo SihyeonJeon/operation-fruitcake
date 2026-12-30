@@ -21,7 +21,7 @@ FILES = {"/a/style.css": ("frame_a.css", "text/css; charset=utf-8"),
 CHECK_INS = 3
 SILENT = "The store's page does not say."
 READS_ONE = '<p class="wait">This looks at the store\'s pages and can take up to 5 seconds.</p>'
-READS_ALL = '<p class="wait">This works out every gift again and can take up to 20 seconds.</p>'
+READS_ALL = '<p class="wait">This works out every gift again and can take up to 30 seconds.</p>'
 # The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high, and the strip is
 # long enough for a window 1920 px wide, where it is 28 px high.
 LONG, DROP, LONGEST = 6400, 93, 84
