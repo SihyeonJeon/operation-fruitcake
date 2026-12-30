@@ -23,7 +23,7 @@ WAIT = "A model on this Sprite's own processor reads this. It can take up to "
 def task_of(body):
     """The task whose text for this model was sent."""
     said = body["messages"][0]["content"]
-    return {tasks.READ_NOTE_LOCAL: tasks.READ_NOTE, tasks.READ_PHOTO_LOCAL: tasks.READ_PHOTO}.get(said, said)
+    return {tasks.READ_NOTE_LOCAL: tasks.READ_NOTE, tasks.READ_PHOTO_LOCAL: tasks.READ_PHOTO, tasks.THANK_LOCAL: tasks.THANK}.get(said, said)
 
 
 class StandIn(unittest.TestCase):
@@ -106,7 +106,7 @@ class Route(StandIn):
     def test_a_note_and_a_photo_have_a_text_of_their_own_here(self):
         for task, picture in ((tasks.READ_NOTE, None), (tasks.READ_PHOTO, ("image/png", b"x")), (tasks.THANK, None)):
             self.agent().model.ask(task, {"note": "hm"}, picture)
-        self.assertEqual([b["messages"][0]["content"] for _, b in self.asked], [tasks.READ_NOTE_LOCAL, tasks.READ_PHOTO_LOCAL, tasks.THANK])
+        self.assertEqual([b["messages"][0]["content"] for _, b in self.asked], [tasks.READ_NOTE_LOCAL, tasks.READ_PHOTO_LOCAL, tasks.THANK_LOCAL])
         g = agent(["gemini"], {":generateContent": "model_note"})
         g.model.ask(tasks.READ_NOTE, {"note": "hm"})
         self.assertEqual(json.loads(g.sent.calls[-1][2])["systemInstruction"]["parts"][0]["text"], tasks.READ_NOTE)

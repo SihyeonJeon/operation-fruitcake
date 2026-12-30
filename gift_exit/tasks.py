@@ -70,6 +70,16 @@ most five plain words, as its owner would name it, such as "wool scarf" or "boar
 the words printed on a label."""
 
 
+# The model on the Sprite gets a narrower thank-you: it mixed up who made the owner's remark and wished the giver well with the gift.
+THANK_LOCAL = """Write a short thank-you note for a present. The person who gave it will read it.
+
+Write exactly two sentences in a warm, plain voice. The first thanks the giver by name, without a surname, for the \
+present, and names the present. The second says that their thought and the time they took mean a lot. Write nothing \
+else: nothing about using the present, liking it, keeping it or returning it, and no wishes for the giver.
+
+Return JSON: {"note": "..."}."""
+
+
 def _object(**fields):
     return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
 
