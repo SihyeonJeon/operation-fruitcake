@@ -397,7 +397,9 @@ class Agent:
         giver = self.records.person(gift["giver_id"])
         try:
             note = _words(self.model.ask(tasks.THANK, {"gift": gift["item"], "giver": giver["name"],
-                                                       "known_through": giver["circles"], "said": gift["said"]}, fresh=not quietly).get("note"), 1500)
+                                                       "known_through": giver["circles"],
+                                                       # the model on the Sprite mixes up who made a remark, so it gets none
+                                                       "said": "" if self.model.on_sprite() else gift["said"]}, fresh=not quietly).get("note"), 1500)
         except (GatewayError, KeyError, ValueError, TypeError) as error:
             if quietly:
                 return None

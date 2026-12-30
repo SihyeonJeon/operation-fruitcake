@@ -386,8 +386,10 @@ def gift(g, s, message=None):
     if g["way_on"]:
         out.append(f'<h2 id="on">A new home</h2>{new_home(g)}')
     if s["connected"]["model"]:
-        out.append('<h2 id="thanks">Cover story</h2><p>A thank-you note that says only what you said you liked.</p>'
-                   + form(f'/gift/{g["id"]}/thanks', '<p><label>What you liked about it <input name="said" maxlength="400"></label></p>', "Draft it", main=True) + reads_here(s, "thanks")
+        here = s["connected"]["model_on_sprite"]  # that model thanks for the thought only; see agent.thank
+        out.append('<h2 id="thanks">Cover story</h2>'
+                   + ('<p>A thank-you note for the thought behind the gift.</p>' if here else '<p>A thank-you note that says only what you said you liked.</p>')
+                   + form(f'/gift/{g["id"]}/thanks', '' if here else '<p><label>What you liked about it <input name="said" maxlength="400"></label></p>', "Draft it", main=True) + reads_here(s, "thanks")
                    + (record((("Draft", e(note["note"])),)) if note else ""))
     if g["open"]:
         out.append(f'<h2 id="decide">Close the case</h2>{close(g, s)}')

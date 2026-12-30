@@ -162,6 +162,7 @@ class ThreeTasks(StandIn):
         self.assertEqual((self.asked, a.limits.today()["model"]["used"]), ([], 0))
         a.thank(1, "It has antlers.")
         self.assertEqual(self.tasks_asked(), [tasks.THANK])
+        self.assertNotIn("antlers", json.dumps(self.asked[-1][1]), "the model on the Sprite gets no remark")
         g = agent(["gemini"], {":generateContent": "model_thanks"})
         g.work_out(g.records.add_gift("moose", g.records.save_person("Aunt Marigold", ["family"])))
         self.assertTrue(g.records.latest(1, "thank-you"), "a connected model drafts unasked, as before")
@@ -301,6 +302,7 @@ class OneAtATime(StandIn):
         gift = self.a.records.add_gift("moose", self.a.records.save_person("Aunt Marigold", ["family"]))
         read = lambda path: html.unescape(urllib.request.urlopen(self.site + path).read().decode())
         self.assertEqual((read("/").count(WAIT), read(f"/gift/{gift}").count(WAIT)), (2, 1))
+        self.assertNotIn('name="said"', read(f"/gift/{gift}"))
         runs_here = " Its model, fixture-model, runs on this Sprite's own processor.</p>"
         self.assertTrue(all(runs_here in read(path) for path in ("/", "/people", "/ask")))
         self.a.model.local = ""
