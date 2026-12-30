@@ -92,9 +92,10 @@ The records, the addresses and the forms' fields are the same in both. The typef
 | Model on the Sprite | Gemma 4 E2B instruct on the Sprite's own processor, served by llama.cpp `b13810` on 127.0.0.1:8081 (`deploy/gift-exit-model.service`). It uses no key and no outside model service. Reads a note, names the present in a photo, and drafts the thank-you. Slowest of three runs each on 2026-12-30: 5.73 s for six notes, 6.78 s for a photo, 3.67 s for two thank-yous. Files and license: "The model's files" below |
 | Model connector (Gemini) | Not granted today; once it is, it takes the place of the model on the Sprite. Reads a note, a photo of a present or its gift receipt (you check every field before it is added), and a store's pages; suggests people; drafts the thank-you |
 
-The agent asks the gateway which connectors it has been granted and uses those. A call sent in the first moments
-after a sleep can answer 502. It is sent once more, and calls wait for the warm-up, a small call made when a request arrives after a
-pause. On the live page word patterns pick the store sentences and Pinecone ranks the people; the model on the Sprite does
+The agent asks the gateway which connectors it has been granted and uses those. After ten minutes of sleep the first call
+to a Pinecone index waited 15 s and answered 502, and the next one answered in under a second (2026-12-30, two runs). So when a
+request arrives after a pause, the agent sends two small calls beside its answer, the list of indexes and one search, and sends a
+502 of that kind once more. Other calls wait for these two, for 10 s at most. On the live page word patterns pick the store sentences and Pinecone ranks the people; the model on the Sprite does
 neither. Without any model the forms that need one are left out, and gifts are entered in the form.
 
 ## The model's files

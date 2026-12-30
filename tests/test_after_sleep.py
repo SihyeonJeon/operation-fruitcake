@@ -114,17 +114,20 @@ class Beside(unittest.TestCase):
     def test_the_first_request_since_the_start(self):
         self.get()
         self.assertEqual(self.journal(1), ["gateway: warm-up at start: ok"])
-        self.assertEqual(self.called, [(("pinecone", "GET", "indexes"), {"headers": {"x-pinecone-api-version": "2025-10"}})])
+        version = {"headers": {"x-pinecone-api-version": "2025-10"}}
+        self.assertEqual(self.called, [(("pinecone", "GET", "indexes"), version), ((
+            "pinecone", "POST", "indexes/gift-exit/records/namespaces/people/search",
+            {"query": {"inputs": {"text": "a present"}, "top_k": 1}}), version)])
 
     def test_after_more_than_60_seconds_and_not_at_59_or_60(self):
         self.get()
         self.journal(1)
         self.get(after=59)
         self.get(after=60)
-        self.assertEqual(len(self.called), 1)
+        self.assertEqual(len(self.called), 2)
         self.get(after=61.9)
         self.assertEqual(self.journal(2)[1:], ["gateway: warm-up after 61 s idle: ok"])
-        self.assertEqual(len(self.called), 2)
+        self.assertEqual(len(self.called), 4)  # two calls a warm-up
 
     def test_every_request_counts(self):
         self.get()
@@ -136,7 +139,7 @@ class Beside(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             self.get("/note", after=50, data=b"", headers={"Origin": "http://elsewhere.example"})
         self.get(after=50, method="HEAD")
-        self.assertEqual(len(self.called), 1)
+        self.assertEqual(len(self.called), 2)
 
     def test_a_post_starts_one_too(self):
         with self.assertRaises(urllib.error.HTTPError):
@@ -151,7 +154,7 @@ class Beside(unittest.TestCase):
         self.assertTrue(self.warm.running)
         self.go.set()
         self.assertEqual(self.journal(1), ["gateway: warm-up at start: ok"])
-        self.assertEqual(len(self.called), 1)
+        self.assertEqual(len(self.called), 2)
         self.get(after=100)
         self.assertEqual(self.journal(2)[1:], ["gateway: warm-up after 100 s idle: ok"])
 
@@ -250,7 +253,7 @@ class Waits(unittest.TestCase):
             self.assertEqual(self.sent_at, [0.0])
             self.gateway.call("pinecone", "POST", "rerank")
         _, out = said(work)
-        self.assertEqual(self.sent_at, [0.0, 3.0])
+        self.assertEqual(self.sent_at, [0.0, 3.0, 3.0])  # the list, then the warm-up's search and the question
         self.assertEqual(out, "gateway: warm-up at start: ok\ngateway: pinecone POST rerank waited 3.0 s for the warm-up\n")
 
 

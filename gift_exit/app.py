@@ -22,10 +22,15 @@ WRITING = threading.Lock()
 
 
 class WarmUp:
-    """One small call through the gateway when a request arrives after a pause, beside the answer to that request.
-    The gateway holds other calls back until it has finished."""
+    """Two small calls through the gateway when a request arrives after a pause, beside the answer to that request: the
+    list of indexes, then one search of the index. The gateway holds other calls back until they have finished.
+
+    After ten minutes of sleep the list answered in 0.1 s and the first call to the index then waited 15 s and answered
+    502; one sent 3 s after it was answered when those 15 s were over, and later ones in under a second (2026-12-30,
+    two runs). So the first call to the index goes out here, when the visitor arrives, and not inside their first search."""
 
     PAUSE = 60
+    VERSION = {"x-pinecone-api-version": "2025-10"}
 
     def __init__(self):
         self.lock, self.last, self.running = threading.Lock(), None, False
@@ -43,7 +48,9 @@ class WarmUp:
 
     def run(self, idle):
         try:
-            AGENT.gateway.call("pinecone", "GET", "indexes", headers={"x-pinecone-api-version": "2025-10"})
+            AGENT.gateway.call("pinecone", "GET", "indexes", headers=self.VERSION)
+            AGENT.gateway.call("pinecone", "POST", f"indexes/{config.PINECONE_INDEX}/records/namespaces/people/search",
+                               {"query": {"inputs": {"text": "a present"}, "top_k": 1}}, headers=self.VERSION)
             outcome = "ok"
         except Exception as error:
             outcome = type(error).__name__
