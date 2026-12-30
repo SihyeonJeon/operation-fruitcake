@@ -17,7 +17,7 @@ from gift_exit.partners import Model
 NOTE = {"gifts": [{"item": "fondue set", "giver": "Carol", "how_known": "aunt", "store": "Target", "present": []},
                   {"item": "scented candle", "giver": "Dave", "how_known": "from work", "store": "", "present": []}]}
 ANSWERS = {tasks.READ_NOTE: NOTE, tasks.READ_PHOTO: {"gifts": [{"item": "ceramic owl"}]}, tasks.THANK: {"note": "Thank you for the fondue set, Carol."}}
-WAIT = "A model on this Sprite's own processor reads this. It can take up to "
+WAIT = "A model on this Sprite's own processor "
 
 
 def task_of(body):

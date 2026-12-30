@@ -22,8 +22,10 @@ CHECK_INS = 3
 SILENT = "The store's page does not say."
 READS_ONE = '<p class="wait">This looks at the store\'s pages and can take up to 5 seconds.</p>'
 READS_ALL = '<p class="wait">This works out every gift again and can take up to 30 seconds.</p>'
-# The slowest of three runs each on the Sprite on 2026-12-30 (note 5.73 s, photo 6.78 s, thank-you 3.67 s), rounded up to the next 5.
-LOCAL_SECONDS = {"note": 10, "photo": 10, "thanks": 5}
+# The slowest of three runs each on the Sprite on 2026-12-30 (photo 6.78 s, thank-you 3.67 s), rounded up to the next 5. A note also
+# has each new gift worked out: a note with two gifts took 12.46 s and 13.21 s through the form that day.
+LOCAL_SECONDS = {"note": 20, "photo": 10, "thanks": 5}
+LOCAL_DOES = {"note": "reads this, and the agent then works out each gift", "photo": "reads this", "thanks": "writes this"}
 # The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high, and the strip is
 # long enough for a window 1920 px wide, where it is 28 px high.
 LONG, DROP, LONGEST = 6400, 93, 84
@@ -202,7 +204,7 @@ def reads_here(s, kind):
     """What a form for the model on this Sprite says about the wait."""
     if not s["connected"]["model_on_sprite"]:
         return ""
-    return f'<p class="wait">A model on this Sprite\'s own processor reads this. It can take up to {LOCAL_SECONDS[kind]} seconds.</p>'
+    return f'<p class="wait">A model on this Sprite\'s own processor {LOCAL_DOES[kind]}. It can take up to {LOCAL_SECONDS[kind]} seconds.</p>'
 
 
 def intake(s):
