@@ -43,38 +43,48 @@ sentences in the writer's own way of speaking, judging by what they said.
 
 Return JSON: {"note": "..."}."""
 
-# Both are appended to READ_NOTE for the model on the Sprite. Nobody and nothing in the example appears in a note the model was measured on.
-READ_NOTE_HERE = """"people" holds only the people the note names, so anyone in "known" whom the note doesn't name stays out of it. \
-"circles": the group the owner knows the person through; use "unknown" when the note gives no hint."""
+# What the model on the Sprite is told in place of READ_NOTE and READ_PHOTO. It copies the note's words; agent.py works out the circles.
+# Nobody and nothing in the example appears in a note the model was measured on.
+READ_NOTE_LOCAL = """The owner of a gift ledger has just told you about presents they received. Read the note and \
+return one entry for each present so the ledger can be filled in.
 
-READ_NOTE_EXAMPLE = """Example. Note: "My sister Jo gave me a blender from Kohl's. Our mum was there. And my boss Ravi left a mug on my desk." \
-Known: [{"name": "Greta Holm", "circles": ["tennis"]}, {"name": "Ravi Menon", "circles": ["work"]}, {"name": "Tobias Lund", "circles": ["family"]}] \
-Answer: {"gifts": [{"item": "blender", "giver": "Jo", "store": "Kohl's", "received": "", "present": ["Mum"], "said": ""}, \
-{"item": "mug", "giver": "Ravi Menon", "store": "", "received": "", "present": [], "said": ""}], \
-"people": [{"name": "Jo", "circles": ["family"], "likes": "", "occasions": []}, \
-{"name": "Mum", "circles": ["family"], "likes": "", "occasions": []}, \
-{"name": "Ravi Menon", "circles": ["work"], "likes": "", "occasions": []}]}"""
+Return JSON: {"gifts": [{"item", "giver", "how_known", "store", "present"}]}.
+
+"item" is the present in the note's own words, without "a" or "the". "giver" is the person who gave it; "known" lists \
+the names already in the ledger, and when the note means one of them, use that name in full. "how_known" copies the \
+note's own words for how the owner knows the giver, such as "aunt", "sister", "from work", "neighbour", "from choir"; \
+it is empty when the note doesn't say. "store" is the store the note names for that present, empty when it names none. \
+"present" lists the other people the note says were there when that present was opened, named by the same rule; the \
+giver is never listed there, and it is empty when the note names nobody.
+
+Example. Note: "My sister Jo gave me a blender from Kohl's. Our mum was there. And Ravi from the office left a mug on my desk." \
+Known: ["Greta Holm", "Ravi Menon", "Tobias Lund"] \
+Answer: {"gifts": [{"item": "blender", "giver": "Jo", "how_known": "sister", "store": "Kohl's", "present": ["Mum"]}, \
+{"item": "mug", "giver": "Ravi Menon", "how_known": "from the office", "store": "", "present": []}]}"""
+
+READ_PHOTO_LOCAL = """The owner of a gift ledger has photographed a present they received. Name the present so the \
+ledger can be filled in.
+
+Return JSON: {"gifts": [{"item"}]}, one entry for each different present in the picture. "item" is the thing in at \
+most five plain words, as its owner would name it, such as "wool scarf" or "board game"; leave out brand names and \
+the words printed on a label."""
 
 
 def _object(**fields):
     return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
 
 
-def _list(of, **more):
-    return {"type": "array", "items": of, **more}
+def _list(of):
+    return {"type": "array", "items": of}
 
 
 _TEXT = {"type": "string"}
 _STORE = {"type": "string", "enum": [*rules.STORES, ""]}
-_DAY = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
-_DAY_OR_NONE = {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$"}
 
-# The shape the model on the Sprite is held to: its name and its JSON schema. Every field is there, empty when nothing is known,
-# except circles, which then say "unknown". For a photo it names the present only; the owner fills in the rest.
+# The shape the model on the Sprite is held to: its name and its JSON schema. Every field is there, empty when nothing is known.
+# For a photo it names the present only; the owner fills in the rest.
 SHAPES = {
-    READ_NOTE: ("read_note", _object(
-        gifts=_list(_object(item=_TEXT, giver=_TEXT, store=_STORE, received=_DAY_OR_NONE, present=_list(_TEXT), said=_TEXT)),
-        people=_list(_object(name=_TEXT, circles=_list(_TEXT, minItems=1), likes=_TEXT, occasions=_list(_object(name=_TEXT, date=_DAY)))))),
+    READ_NOTE: ("read_note", _object(gifts=_list(_object(item=_TEXT, giver=_TEXT, how_known=_TEXT, store=_STORE, present=_list(_TEXT))))),
     READ_PHOTO: ("read_photo", _object(gifts=_list(_object(item=_TEXT)))),
     THANK: ("thank", _object(note=_TEXT)),
 }

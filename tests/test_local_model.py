@@ -10,19 +10,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tests.support import STORE_PAGE, agent
 from gift_exit import app, config, rules, seed, tasks, view
-from gift_exit.agent import Refused
+from gift_exit.agent import Refused, circle, from_copied
 from gift_exit.gateway import Busy, GatewayError
 from gift_exit.partners import Model
 
-NOTE = {"gifts": [{"item": "fondue set", "giver": "Carol", "store": "Target"}, {"item": "scented candle", "giver": "Dave"}],
-        "people": [{"name": "Carol", "circles": ["family"]}, {"name": "Dave", "circles": ["work"]}]}
+NOTE = {"gifts": [{"item": "fondue set", "giver": "Carol", "how_known": "aunt", "store": "Target", "present": []},
+                  {"item": "scented candle", "giver": "Dave", "how_known": "from work", "store": "", "present": []}]}
 ANSWERS = {tasks.READ_NOTE: NOTE, tasks.READ_PHOTO: {"gifts": [{"item": "ceramic owl"}]}, tasks.THANK: {"note": "Thank you for the fondue set, Carol."}}
 WAIT = "A model on this Sprite's own processor reads this. It can take up to "
 
 
 def task_of(body):
-    """The task without the lines that follow it for this model."""
-    return body["messages"][0]["content"].removesuffix(f"\n\n{tasks.READ_NOTE_HERE}\n\n{tasks.READ_NOTE_EXAMPLE}")
+    """The task whose text for this model was sent."""
+    said = body["messages"][0]["content"]
+    return {tasks.READ_NOTE_LOCAL: tasks.READ_NOTE, tasks.READ_PHOTO_LOCAL: tasks.READ_PHOTO}.get(said, said)
 
 
 class StandIn(unittest.TestCase):
@@ -82,7 +83,7 @@ class Route(StandIn):
         self.assertEqual(path, "/v1/chat/completions")
         self.assertEqual(body, {"model": "fixture-model", "temperature": 0, "response_format": {"type": "json_schema", "json_schema": {
             "name": "read_photo", "strict": True, "schema": tasks.SHAPES[tasks.READ_PHOTO][1]}}, "messages": [
-            {"role": "system", "content": tasks.READ_PHOTO}, {"role": "user", "content": [
+            {"role": "system", "content": tasks.READ_PHOTO_LOCAL}, {"role": "user", "content": [
                 {"type": "text", "text": '{"note": "hm"}'},
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(b"\x89PNG").decode()}}]}]})
         self.assertFalse([c for c in a.sent.calls if not c[1].endswith("/gateway/list")], "nothing goes through the gateway")
@@ -102,24 +103,31 @@ class Route(StandIn):
         store = tasks.SHAPES[tasks.READ_NOTE][1]["properties"]["gifts"]["items"]["properties"]["store"]
         self.assertEqual(store["enum"], [*rules.STORES, ""])
 
-    def test_a_note_comes_with_one_example_here_only(self):
-        self.agent().model.ask(tasks.READ_NOTE, {"note": "hm"})
-        self.agent().model.ask(tasks.THANK, {})
-        self.assertEqual([tasks.READ_NOTE_EXAMPLE in b["messages"][0]["content"] for _, b in self.asked], [True, False])
-        example = json.loads(tasks.READ_NOTE_EXAMPLE.partition("Answer: ")[2])
-        self.assertEqual({g["store"] for g in example["gifts"]} - set(rules.STORES), {""})
+    def test_a_note_and_a_photo_have_a_text_of_their_own_here(self):
+        for task, picture in ((tasks.READ_NOTE, None), (tasks.READ_PHOTO, ("image/png", b"x")), (tasks.THANK, None)):
+            self.agent().model.ask(task, {"note": "hm"}, picture)
+        self.assertEqual([b["messages"][0]["content"] for _, b in self.asked], [tasks.READ_NOTE_LOCAL, tasks.READ_PHOTO_LOCAL, tasks.THANK])
         g = agent(["gemini"], {":generateContent": "model_note"})
         g.model.ask(tasks.READ_NOTE, {"note": "hm"})
-        self.assertNotIn(b"my boss Ravi", g.sent.calls[-1][2])
-        self.assertNotIn(b"holds only the people the note names", g.sent.calls[-1][2])
+        self.assertEqual(json.loads(g.sent.calls[-1][2])["systemInstruction"]["parts"][0]["text"], tasks.READ_NOTE)
 
-    def test_the_example_leaves_out_known_people_the_note_does_not_name(self):
-        known, _, answer = tasks.READ_NOTE_EXAMPLE.partition("Known: ")[2].partition(" Answer: ")
-        known, answer = {p["name"] for p in json.loads(known)}, json.loads(answer)
-        self.assertEqual(len(known), 3)
-        self.assertEqual([p["name"] for p in answer["people"] if p["name"] in known], ["Ravi Menon"])
-        self.assertNotIn("Ravi Menon", tasks.READ_NOTE_EXAMPLE.partition("Known: ")[0])
-        self.assertIn("Ravi Menon", [g["giver"] for g in answer["gifts"]])
+    def test_the_example_has_the_shape_and_a_known_name_in_full(self):
+        note, _, rest = tasks.READ_NOTE_LOCAL.partition("Example. Note: ")[2].partition(" Known: ")
+        known, _, answer = rest.partition(" Answer: ")
+        known, gifts = json.loads(known), json.loads(answer)["gifts"]
+        fields = list(tasks.SHAPES[tasks.READ_NOTE][1]["properties"]["gifts"]["items"]["properties"])
+        self.assertEqual([list(g) for g in gifts], [fields] * 2)
+        self.assertEqual({g["store"] for g in gifts} - set(rules.STORES), {""})
+        self.assertIn(gifts[1]["giver"], known)
+        self.assertNotIn(gifts[1]["giver"], note)
+
+    def test_what_is_sent_with_a_note_and_a_photo(self):
+        a = self.agent()
+        a.records.save_person("Lupe Tansy", ["choir"])
+        a.read_note("a note")
+        a.read_photo(b"x", "image/jpeg", "p", "blue")
+        note, photo = (b["messages"][1]["content"] for _, b in self.asked)
+        self.assertEqual((json.loads(note), json.loads(photo[0]["text"])), ({"note": "a note", "known": ["Lupe Tansy"]}, {"note": "blue"}))
 
     def test_the_answers_file_and_the_day_limit(self):
         a = self.agent()
@@ -172,14 +180,21 @@ class ThreeTasks(StandIn):
         self.assertEqual(a.records.people()[:2], before)
         self.assertEqual([p["name"] for p in a.records.people()], ["Carol", "Lupe Tansy", "Dave"])
 
-    def test_an_unknown_circle_is_none(self):
-        shape = tasks.SHAPES[tasks.READ_NOTE][1]["properties"]["people"]["items"]["properties"]["circles"]
-        self.assertEqual(shape["minItems"], 1)
-        self.said = json.dumps({"gifts": [{"item": "mug", "giver": "Ann"}, {"item": "owl", "giver": "Bo"}],
-                                "people": [{"name": "Ann", "circles": ["Unknown"]}, {"name": "Bo", "circles": ["unknown", "choir"]}]})
-        a = self.agent()
-        a.read_note("Ann gave me a mug and Bo from choir an owl.")
-        self.assertEqual([(p["name"], p["circles"]) for p in a.records.people()], [("Ann", []), ("Bo", ["choir"])])
+    def test_the_circle_comes_from_the_words_of_the_note(self):
+        for how_known, name, circles in (
+                ("aunt", "Carol", ["family"]), ("", "Aunt Carol", ["family"]), ("from work", "Dave", ["work"]), ("at the office", "Dave", ["work"]),
+                ("neighbour", "Wil", ["neighbours"]), ("from choir", "Lupe", ["choir"]), ("", "Dave", [])):
+            self.assertEqual(circle(how_known, name), circles, (how_known, name))
+
+    def test_what_was_copied_becomes_gifts_and_new_givers(self):
+        found = {"gifts": [
+            {"item": "vacuum", "giver": "Barnaby Quill", "how_known": "from work", "store": "Best Buy", "present": ["barnaby  quill", "Uncle Thaddeus"]},
+            {"item": "mug", "giver": "Dave", "how_known": "from work", "store": "", "present": []},
+            {"item": "owl", "giver": "dave", "how_known": "", "store": "", "present": ["Ann"]}]}
+        self.assertEqual(from_copied(found, ["Barnaby Quill", "Uncle Thaddeus"]), {
+            "gifts": [{"item": "vacuum", "giver": "Barnaby Quill", "store": "Best Buy", "present": ["Uncle Thaddeus"]},
+                      {"item": "mug", "giver": "Dave", "store": "", "present": []}, {"item": "owl", "giver": "dave", "store": "", "present": ["Ann"]}],
+            "people": [{"name": "Dave", "circles": ["work"]}]})
 
 
 class Pictures(StandIn):
@@ -188,6 +203,11 @@ class Pictures(StandIn):
         self.said = json.dumps({"gifts": [{"item": "scented candle", "store": "Target", "bought": "2026-12-20"}]})
         a = self.agent()
         self.assertEqual(a.draft(a.read_photo(b"x", "image/jpeg", "p"))["items"], [{"item": "scented candle", "store": "", "bought": ""}])
+
+    def test_the_same_present_twice_is_one(self):
+        self.said = json.dumps({"gifts": [{"item": "Scented candle"}, {"item": "scented  candle"}]})
+        a = self.agent()
+        self.assertEqual([i["item"] for i in a.draft(a.read_photo(b"x", "image/jpeg", "p"))["items"]], ["Scented candle"])
 
     def test_only_jpeg_and_png(self):
         a = self.agent()

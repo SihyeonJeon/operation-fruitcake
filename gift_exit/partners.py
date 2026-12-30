@@ -375,7 +375,7 @@ class Model:
 
     def _local(self, task, text, picture):
         name, shape = tasks.SHAPES[task]
-        said = f"{task}\n\n{tasks.READ_NOTE_HERE}\n\n{tasks.READ_NOTE_EXAMPLE}" if task == tasks.READ_NOTE else task
+        said = {tasks.READ_NOTE: tasks.READ_NOTE_LOCAL, tasks.READ_PHOTO: tasks.READ_PHOTO_LOCAL}.get(task, task)
         body = json.dumps({**self._chat(said, text, picture), "temperature": 0, "response_format": {
             "type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": shape}}}).encode()
         try:

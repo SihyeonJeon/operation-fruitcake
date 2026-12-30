@@ -2,6 +2,7 @@
 the thank-you, set the wake-up. The model and the partners propose; rules.py and circles.py decide."""
 import datetime as dt
 import json
+import re
 
 from . import circles, config, rules, tasks, wake
 from .gateway import Busy, Gateway, GatewayError
@@ -73,9 +74,12 @@ class Agent:
             raise Refused(REFUSALS["note needs model"])
         if not heard:
             self.limits.take("note")
-        known = [{"name": p["name"], "circles": p["circles"]} for p in self.records.people()]
-        found = self.model.ask(tasks.READ_NOTE, {"note": note, "today": now().date().isoformat(), "known": known})
-        return self.file(without_unknown(found) if self.model.on_sprite() else found)
+        people = self.records.people()
+        if self.model.on_sprite():
+            names = [p["name"] for p in people]
+            return self.file(from_copied(self.model.ask(tasks.READ_NOTE, {"note": note, "known": names}), names))
+        known = [{"name": p["name"], "circles": p["circles"]} for p in people]
+        return self.file(self.model.ask(tasks.READ_NOTE, {"note": note, "today": now().date().isoformat(), "known": known}))
 
     def read_photo(self, picture, content_type, name, note=""):
         """A photo of a present or of its gift receipt becomes a draft for the owner to correct. Nothing is in
@@ -89,12 +93,17 @@ class Agent:
         self._room(1)
         self._shelf_room()
         self.limits.take("photo")
-        found = self.model.ask(tasks.READ_PHOTO, {"today": now().date().isoformat(), "note": note}, (content_type, picture))
+        here = self.model.on_sprite()
+        found = self.model.ask(tasks.READ_PHOTO, {"note": note} if here else {"today": now().date().isoformat(), "note": note},
+                               (content_type, picture))
         listed = found.get("gifts") if isinstance(found.get("gifts"), list) else []
         items = [{"item": _words(g["item"]), "store": rules.store_named(_words(g.get("store"))) or _words(g.get("store")),
                   "bought": _past(g.get("bought")) or ""} for g in listed if isinstance(g, dict) and _words(g.get("item"))]
-        if self.model.on_sprite():  # it has named a store and a day the picture doesn't show
-            items = [{**i, "store": "", "bought": ""} for i in items]
+        if here:  # it has named a store and a day the picture doesn't show, and one present twice
+            first = {}
+            for i in items:
+                first.setdefault(key(i["item"]), {"item": i["item"], "store": "", "bought": ""})
+            items = list(first.values())
         if not items:
             raise Refused(REFUSALS["nothing in photo"])
         for old in self.records.rows("select id from drafts where at < ?", stamp(now() - dt.timedelta(days=1))):
@@ -455,11 +464,37 @@ def _list(value):
     return [w for w in (_words(v, 60) for v in value) if w][:12]
 
 
-def without_unknown(found):
-    """The model on the Sprite has to name a circle for everyone and says "unknown" when the note gives no hint."""
-    people = found.get("people") if isinstance(found.get("people"), list) else []
-    return {**found, "people": [{**p, "circles": [c for c in _list(p.get("circles")) if key(c) != "unknown"]}
-                                for p in people if isinstance(p, dict)]}
+KIN = {"aunt", "auntie", "uncle", "cousin", "grandma", "grandpa", "granny", "gran", "nana", "grandmother", "grandfather", "mum", "mom",
+       "mother", "dad", "father", "sister", "brother", "niece", "nephew", "wife", "husband", "son", "daughter"}
+WORK = {"work", "office", "boss", "colleague", "coworker", "manager", "job"}
+
+
+def circle(how_known, name):
+    """The circle the note's own words put a new person in, under the names the ledger uses."""
+    words = re.findall(r"[^\W\d_]+", f"{how_known} {name}".lower())
+    if KIN.intersection(words):
+        return ["family"]
+    if WORK.intersection(words):
+        return ["work"]
+    if any(w.startswith("neighbo") for w in words):
+        return ["neighbours"]
+    left = re.sub(r"^(?:(?:from|at|in|my|the) +)+", "", how_known.lower().strip()).strip()
+    return [left] if left else []
+
+
+def from_copied(found, ledger_names):
+    """What the model on the Sprite copied from a note, as `file` takes it. Only a giver new to the ledger gets an entry in
+    `people`; `file` saves everyone else by name and leaves their circles alone."""
+    known, gifts, people = {key(n) for n in ledger_names}, [], {}
+    for g in found.get("gifts") if isinstance(found.get("gifts"), list) else []:
+        if not isinstance(g, dict):
+            continue
+        giver = _words(g.get("giver"))
+        gifts.append({"item": g.get("item"), "giver": giver, "store": g.get("store"),
+                      "present": [n for n in _list(g.get("present")) if key(n) != key(giver)]})
+        if giver and key(giver) not in known:
+            people.setdefault(key(giver), {"name": giver, "circles": circle(_words(g.get("how_known")), giver)})
+    return {"gifts": gifts, "people": list(people.values())}
 
 
 def _past(value):
