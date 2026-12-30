@@ -53,7 +53,7 @@ class Page(unittest.TestCase):
             self.add(f"tie rack {i}")
         html = self.shown()
         self.assertEqual(len(rows(html)), 40)
-        self.assertEqual(rows(html)[-1], ["0040", "tie rack 27", "Ed", "store unknown", "In custody", "The store's page does not say."])
+        self.assertEqual(rows(html)[-1], ["0040", "tie rack 27", "Ed", "store unknown", "", "In custody", "The store's page does not say."])
         self.assertIn(drawing(view.state(self.agent)["gifts"]), html)
 
     def test_each_state_in_words(self):
@@ -64,7 +64,7 @@ class Page(unittest.TestCase):
         self.agent.decide(4, "kept")
         self.agent.give(7, who("Desmond Fipps"), already=True)
         self.agent.plan(5, who("Lupe Tansy"), "2027-01-30")
-        said = {r[0]: r[4] for r in rows(self.shown())}
+        said = {r[0]: r[5] for r in rows(self.shown())}
         self.assertEqual({k: said[k] for k in ("0001", "0002", "0004", "0005", "0007", "0012")}, {
             "0001": "Returned to Target", "0002": "In custody", "0004": "Kept", "0005": "Rehoming with Lupe Tansy on 30 January 2027",
             "0007": "Rehomed with Desmond Fipps", "0012": "Returned"})
@@ -74,7 +74,7 @@ class Page(unittest.TestCase):
         self.agent.set_last_day(ids[0], "2028-03-05")
         self.agent.set_last_day(ids[2], "2028-01-20")
         self.agent.set_last_day(ids[3], "2028-01-07")
-        self.assertEqual([(r[1], r[5]) for r in rows(self.shown())],
+        self.assertEqual([(r[1], r[6]) for r in rows(self.shown())],
                          [("d", "7 January 2028"), ("c", "20 January 2028"), ("a", "5 March 2028"), ("b", "The store's page does not say.")])
 
     def test_the_three_soonest_check_ins(self):
@@ -210,17 +210,51 @@ class Case(unittest.TestCase):
         g = state["gifts"][id - 1]
         return frame_a.render("h", *frame_a.gift(g, state)), g
 
+    def test_where_the_refund_goes(self):
+        self.agent.decide(2, "returned")
+        said = {r[0]: r[4] for r in rows(frame_a.render("h", *frame_a.home(view.state(self.agent))))}
+        for g in view.state(self.agent, full=True)["gifts"]:
+            b, cell = g["way_back"], said[f'{g["id"]:04d}']
+            if not g["open"] or not b or not b.get("store") or not b.get("read"):
+                self.assertEqual(cell, "")
+            elif any(r["tells"] for r in b["loud"]):
+                self.assertEqual(cell, "Can go to the giver, and the store tells them")
+            elif b["loud"]:
+                self.assertEqual(cell, "Can go to the giver")
+            else:
+                self.assertEqual(cell, "Reaches you" if b["quiet"] else "The store's page does not say.")
+        self.assertEqual(said["0002"], "")
+        read = {"store": "Target", "read": True, "quiet": [], "loud": []}
+        for b, word in (({**read, "loud": [{"tells": True}, {"tells": False}]}, "giver told"), ({**read, "quiet": [{}], "loud": [{"tells": False}]}, "giver"),
+                        ({**read, "quiet": [{}]}, "you"), (read, "silent"), ({**read, "read": False}, None), ({**read, "store": ""}, None), (None, None)):
+            self.assertEqual(view._refund({"state": "undecided"}, b), word)
+            self.assertEqual(frame_a.refund({"refund": word}), frame_a.REFUND.get(word, ""))
+        self.assertIsNone(view._refund({"state": "returned"}, {**read, "quiet": [{}]}))
+
     def test_a_store_that_was_read(self):
         html, g = self.shown(1)
         heads = re.findall(r"<h[23][^>]*>(.*?)</h", html)
         self.assertEqual(heads, ["The way back to the store", "Routes that leave the giver out of the money", "Ways to stay away from",
                                  "What the store's page says", "What people report", "A new home", "Not eligible", "Before it leaves the house", "Close the case", "Case history"])
-        for c in g["way_back"]["claims"]:
+        b = g["way_back"]
+        for c in b["claims"]:
             if c["sentence"]:
-                self.assertIn(f'<td><b>The store\'s page says</b> “{escape(c["sentence"])}”', html)
-        shown = html.count("The store&#x27;s page</a>, read <time")
-        self.assertEqual(html.count("See it where the agent read it</a>"), shown)
-        self.assertGreater(shown, 3)
+                self.assertIn(f'“{escape(c["sentence"])}”', html)
+        # one row a question, and a sentence that stands under a route is not said again under the money
+        table = html[html.index("What the store's page says"):html.index("What people report")]
+        self.assertEqual(len(re.findall(r'<td class="name">', table)), len({c["topic"] for c in b["claims"]} - (
+            {"money"} if all(c["sentence"] in {r["sentence"] for r in (*b["quiet"], *b["loud"])} for c in b["claims"] if c["topic"] == "money") else set())))
+        for r in (*b["quiet"], *b["loud"]):
+            self.assertEqual(html.count(f'“{escape(r["sentence"])}”'), 1 + sum(c["sentence"] == r["sentence"] and c["topic"] != "money" for c in b["claims"]))
+        above = {r["sentence"] for r in (*b["quiet"], *b["loud"])}
+        lower = [c for c in b["claims"] if c["sentence"] and (c["topic"] != "money" or c["sentence"] not in above)]
+        self.assertEqual(html.count("See it where the agent read it</a>"), len(above) + len(lower))
+        self.assertEqual(html.count("The store&#x27;s page</a>, read <time"), len(b["quiet"]) + len(b["loud"]))
+        pages = {c["url"] for c in lower}
+        self.assertEqual(table.count("Read from"), 1)
+        for url in pages:
+            self.assertIn(f'href="{escape(url)}"', table)
+        self.assertGreater(len(lower), 2)
         self.assertNotIn("match 0", html)
 
     def test_no_score_beside_a_person(self):

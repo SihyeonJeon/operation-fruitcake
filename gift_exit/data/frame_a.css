@@ -47,6 +47,9 @@ main .intro { font-size: 22.08px; line-height: 37.536px; margin: 22.08px 0; }
 .record th { box-sizing: border-box; width: 209px; }
 .record td { overflow-wrap: anywhere; }
 .list b { display: none; font-weight: 700; }
+.said { margin: 0; padding: 0; list-style: none; }
+.said li + li { margin-top: 16px; }
+.grouped td { vertical-align: top; }
 .narrow { display: none; }
 mark { color: var(--text); background: var(--mark); }
 

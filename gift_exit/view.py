@@ -15,7 +15,21 @@ def _person(agent, id, names):
     return {"id": id, "name": names.get(id, "")} if id else None
 
 
+def _refund(row, way_back):
+    """Where the store's page sends the money for a gift still in custody: to the giver who is then told, to the giver,
+    to you, or the page is silent. None when the gift is settled or no store page was read."""
+    b = way_back
+    if row["state"] in DECIDED or not b or not b.get("store") or not b.get("read"):
+        return None
+    if any(r["tells"] for r in b["loud"]):
+        return "giver told"
+    if b["loud"]:
+        return "giver"
+    return "you" if b["quiet"] else "silent"
+
+
 def gift(agent, row, names, full=False):
+    way_back = agent.records.latest(row["id"], "store")
     out = {
         "id": row["id"], "item": row["item"], "giver": _person(agent, row["giver_id"], names), "store": row["store"],
         "received": row["received"], "bought": row["bought"], "present": [_person(agent, i, names) for i in row["present"]], "said": row["said"],
@@ -24,9 +38,10 @@ def gift(agent, row, names, full=False):
         "planned": {"person": _person(agent, row["planned_for"], names), "day": row["planned_day"]} if row["planned_for"] else None,
         "passed_to": _person(agent, row["passed_to"], names),
         "wake": agent.records.one("select at,why from wakes where gift_id=? and done is null", row["id"]),
+        "refund": _refund(row, way_back),
     }
     if full:
-        out["way_back"] = agent.records.latest(row["id"], "store")
+        out["way_back"] = way_back
         out["way_on"] = agent.records.latest(row["id"], "people")
         out["thank_you"] = agent.records.latest(row["id"], "thank-you")
         out["files"] = agent.records.rows("select id,kind,name,place,added from files where gift_id=?", row["id"])
