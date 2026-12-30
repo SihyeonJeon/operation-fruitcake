@@ -95,7 +95,12 @@ The records, the addresses and the forms' fields are the same in both. The typef
 The agent asks the gateway which connectors it has been granted and uses those. After ten minutes of sleep the first call
 to a Pinecone index waited 15 s and answered 502, and the next one answered in under a second (2026-12-30, two runs). So when a
 request arrives after a pause, the agent sends two small calls beside its answer, the list of indexes and one search, and sends a
-502 of that kind once more. Other calls wait for these two, for 10 s at most. On the live page word patterns pick the store sentences and Pinecone ranks the people; the model on the Sprite does
+502 of that kind once more. Other calls wait for these two, for 10 s at most.
+
+Measured on 2026-12-30 after ten minutes without a request, with the model loaded: the home page's first byte came after 3.5, 3.9
+and 3.7 s. A two-gift note sent 15 s after the page opened took 10.6 and 8.1 s. Sent straight to the sleeping Sprite it took 21.1 s
+(28.5 and 29.6 s before the search was added to the warm-up). On a Sprite that is awake the same form took 12.5 to 16.7 s for the
+note in the film, of which the model took 5 to 9 s. On the live page word patterns pick the store sentences and Pinecone ranks the people; the model on the Sprite does
 neither. Without any model the forms that need one are left out, and gifts are entered in the form.
 
 ## The model's files
