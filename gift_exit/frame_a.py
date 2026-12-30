@@ -136,8 +136,9 @@ def occasion(o):
     return f'{e(o["name"])}, {day(o["date"])}' if o else "no occasion recorded"
 
 
-def render(host, title, body, here=None, under=None):
-    """The frame of every page. `here` is None on the home page, which has no side navigation."""
+def render(host, title, body, here=None, under=None, local_model=""):
+    """The frame of every page. `here` is None on the home page, which has no side navigation. `local_model` is the name
+    of a model that runs on this Sprite."""
     name = e(config.PRODUCT_NAME)
     if here is not None:
         mark = {here: ' aria-current="page"', under: ' aria-current="true"'}
@@ -152,7 +153,7 @@ def render(host, title, body, here=None, under=None):
 {body}
 <footer class="who">
 <p class="where">{e(host)}</p>
-<p class="what">An unofficial program, run by one agent on a Fly.io Sprite.</p>
+<p class="what">An unofficial program, run by one agent on a Fly.io Sprite.{f" Its model, {e(local_model)}, runs on this Sprite{chr(39)}s own processor." if local_model else ""}</p>
 <ul>{"".join(f'<li><a href="{to}">{words}</a></li>' for to, words in FOOT)}</ul>
 </footer></body></html>"""
 

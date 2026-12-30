@@ -11,6 +11,7 @@ EnvironmentFile=-/home/sprite/gift-exit/var/settings.env
 ExecStart=/usr/bin/python3 -m gift_exit.app
 Restart=always
 RestartSec=1
+OOMScoreAdjust=-500
 
 [Install]
 WantedBy=multi-user.target

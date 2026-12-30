@@ -92,7 +92,8 @@ class Handler(BaseHTTPRequestHandler):
         if config.LOOK == "plain":
             return self.reply(status, getattr(page, name)(*args, **more))
         host = self.headers.get("Host", "").partition(":")[0]
-        self.packed(frame_a.render(host, *getattr(frame_a, name)(*args, **more)).encode(), status=status)
+        here = AGENT.model.name if AGENT and AGENT.model.on_sprite() else ""
+        self.packed(frame_a.render(host, *getattr(frame_a, name)(*args, **more), local_model=here).encode(), status=status)
 
     def log_message(self, form, *args):
         pass

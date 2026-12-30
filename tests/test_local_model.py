@@ -9,7 +9,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tests.support import STORE_PAGE, agent
-from gift_exit import app, config, seed, tasks, view
+from gift_exit import app, config, rules, seed, tasks, view
 from gift_exit.agent import Refused
 from gift_exit.gateway import Busy, GatewayError
 from gift_exit.partners import Model
@@ -18,6 +18,11 @@ NOTE = {"gifts": [{"item": "fondue set", "giver": "Carol", "store": "Target"}, {
         "people": [{"name": "Carol", "circles": ["family"]}, {"name": "Dave", "circles": ["work"]}]}
 ANSWERS = {tasks.READ_NOTE: NOTE, tasks.READ_PHOTO: {"gifts": [{"item": "ceramic owl"}]}, tasks.THANK: {"note": "Thank you for the fondue set, Carol."}}
 WAIT = "A model on this Sprite's own processor reads this. It can take up to "
+
+
+def task_of(body):
+    """The task without the example that follows it for this model."""
+    return body["messages"][0]["content"].removesuffix("\n\n" + tasks.READ_NOTE_EXAMPLE)
 
 
 class StandIn(unittest.TestCase):
@@ -33,7 +38,7 @@ class StandIn(unittest.TestCase):
                 test.arrived.set()
                 if test.gate:
                     test.gate.wait(20)
-                said = json.dumps(ANSWERS[body["messages"][0]["content"]]) if test.said is None else test.said
+                said = json.dumps(ANSWERS[task_of(body)]) if test.said is None else test.said
                 out = json.dumps({"choices": [{"message": {"role": "assistant", "content": said}}]}).encode()
                 self.send_response(test.status)
                 self.send_header("Content-Length", str(len(out)))
@@ -57,7 +62,7 @@ class StandIn(unittest.TestCase):
         return a
 
     def tasks_asked(self):
-        return [body["messages"][0]["content"] for _, body in self.asked]
+        return [task_of(body) for _, body in self.asked]
 
 
 class Route(StandIn):
@@ -75,11 +80,37 @@ class Route(StandIn):
         self.assertEqual(a.model.ask(tasks.READ_PHOTO, {"note": "hm"}, ("image/png", b"\x89PNG")), ANSWERS[tasks.READ_PHOTO])
         (path, body), = self.asked
         self.assertEqual(path, "/v1/chat/completions")
-        self.assertEqual(body, {"model": "fixture-model", "response_format": {"type": "json_object"}, "temperature": 0.2, "messages": [
+        self.assertEqual(body, {"model": "fixture-model", "temperature": 0, "response_format": {"type": "json_schema", "json_schema": {
+            "name": "read_photo", "strict": True, "schema": tasks.SHAPES[tasks.READ_PHOTO][1]}}, "messages": [
             {"role": "system", "content": tasks.READ_PHOTO}, {"role": "user", "content": [
                 {"type": "text", "text": '{"note": "hm"}'},
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(b"\x89PNG").decode()}}]}]})
         self.assertFalse([c for c in a.sent.calls if not c[1].endswith("/gateway/list")], "nothing goes through the gateway")
+
+    def test_every_task_it_takes_has_a_shape_with_all_fields_required(self):
+        self.assertEqual(set(tasks.SHAPES), set(Model.LOCAL_TASKS))
+
+        def check(shape):
+            if shape["type"] == "object":
+                self.assertEqual(shape["required"], list(shape["properties"]))
+                for field in shape["properties"].values():
+                    check(field)
+            elif shape["type"] == "array":
+                check(shape["items"])
+        for _, shape in tasks.SHAPES.values():
+            check(shape)
+        store = tasks.SHAPES[tasks.READ_NOTE][1]["properties"]["gifts"]["items"]["properties"]["store"]
+        self.assertEqual(store["enum"], [*rules.STORES, ""])
+
+    def test_a_note_comes_with_one_example_here_only(self):
+        self.agent().model.ask(tasks.READ_NOTE, {"note": "hm"})
+        self.agent().model.ask(tasks.THANK, {})
+        self.assertEqual([tasks.READ_NOTE_EXAMPLE in b["messages"][0]["content"] for _, b in self.asked], [True, False])
+        example = json.loads(tasks.READ_NOTE_EXAMPLE.partition("Answer: ")[2])
+        self.assertEqual({g["store"] for g in example["gifts"]} - set(rules.STORES), {""})
+        g = agent(["gemini"], {":generateContent": "model_note"})
+        g.model.ask(tasks.READ_NOTE, {"note": "hm"})
+        self.assertNotIn(b"my boss Ravi", g.sent.calls[-1][2])
 
     def test_the_answers_file_and_the_day_limit(self):
         a = self.agent()
@@ -202,7 +233,10 @@ class OneAtATime(StandIn):
         gift = self.a.records.add_gift("moose", self.a.records.save_person("Aunt Marigold", ["family"]))
         read = lambda path: html.unescape(urllib.request.urlopen(self.site + path).read().decode())
         self.assertEqual((read("/").count(WAIT), read(f"/gift/{gift}").count(WAIT)), (2, 1))
+        runs_here = " Its model, fixture-model, runs on this Sprite's own processor.</p>"
+        self.assertTrue(all(runs_here in read(path) for path in ("/", "/people", "/ask")))
         self.a.model.local = ""
+        self.assertNotIn(runs_here, read("/"))
         self.assertNotIn(WAIT, read("/") + read(f"/gift/{gift}"))
 
 

@@ -45,6 +45,18 @@ class Intake(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "none is connected yet"):
             agent().read_note(NOTE)
 
+    def test_a_present_named_as_who_was_there_is_dropped(self):
+        a = agent()
+        a.file({"gifts": [{"item": "Waffle maker", "giver": "Aunt Carol", "present": ["waffle  maker", "Candle", "Mum"]},
+                          {"item": "candle", "giver": "Dave", "present": "candle"}], "people": []})
+        self.assertEqual([[a.records.person(i)["name"] for i in g["present"]] for g in a.records.gifts()], [["Mum"], []])
+
+    def test_a_person_named_after_a_present_is_not_added(self):
+        a = agent()
+        a.file({"gifts": [{"item": "waffle maker", "giver": "Aunt Carol"}],
+                "people": [{"name": "Aunt Carol", "circles": ["family"]}, {"name": "Waffle Maker", "circles": []}]})
+        self.assertEqual([p["name"] for p in a.records.people()], ["Aunt Carol"])
+
     def test_a_person_mentioned_again_stays_one_person(self):
         a = agent()
         first = a.records.save_person("Dave", ["work"])

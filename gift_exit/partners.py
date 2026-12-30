@@ -374,7 +374,10 @@ class Model:
         return answer["choices"][0]["message"]["content"]
 
     def _local(self, task, text, picture):
-        body = json.dumps({**self._chat(task, text, picture), "temperature": 0.2}).encode()
+        name, shape = tasks.SHAPES[task]
+        said = f"{task}\n\n{tasks.READ_NOTE_EXAMPLE}" if task == tasks.READ_NOTE else task
+        body = json.dumps({**self._chat(said, text, picture), "temperature": 0, "response_format": {
+            "type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": shape}}}).encode()
         try:
             status, answer = http("POST", f"{self.local}/v1/chat/completions", body, {"Content-Type": "application/json"}, self.LOCAL_TIMEOUT)
         except GatewayError:
