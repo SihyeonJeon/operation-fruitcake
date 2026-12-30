@@ -75,7 +75,7 @@ class Agent:
             self.limits.take("note")
         known = [{"name": p["name"], "circles": p["circles"]} for p in self.records.people()]
         found = self.model.ask(tasks.READ_NOTE, {"note": note, "today": now().date().isoformat(), "known": known})
-        return self.file(found)
+        return self.file(without_unknown(found) if self.model.on_sprite() else found)
 
     def read_photo(self, picture, content_type, name, note=""):
         """A photo of a present or of its gift receipt becomes a draft for the owner to correct. Nothing is in
@@ -93,6 +93,8 @@ class Agent:
         listed = found.get("gifts") if isinstance(found.get("gifts"), list) else []
         items = [{"item": _words(g["item"]), "store": rules.store_named(_words(g.get("store"))) or _words(g.get("store")),
                   "bought": _past(g.get("bought")) or ""} for g in listed if isinstance(g, dict) and _words(g.get("item"))]
+        if self.model.on_sprite():  # it has named a store and a day the picture doesn't show
+            items = [{**i, "store": "", "bought": ""} for i in items]
         if not items:
             raise Refused(REFUSALS["nothing in photo"])
         for old in self.records.rows("select id from drafts where at < ?", stamp(now() - dt.timedelta(days=1))):
@@ -451,6 +453,13 @@ def _words(value, limit=160):
 def _list(value):
     value = value if isinstance(value, list) else [value]
     return [w for w in (_words(v, 60) for v in value) if w][:12]
+
+
+def without_unknown(found):
+    """The model on the Sprite has to name a circle for everyone and says "unknown" when the note gives no hint."""
+    people = found.get("people") if isinstance(found.get("people"), list) else []
+    return {**found, "people": [{**p, "circles": [c for c in _list(p.get("circles")) if key(c) != "unknown"]}
+                                for p in people if isinstance(p, dict)]}
 
 
 def _past(value):

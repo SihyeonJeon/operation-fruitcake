@@ -21,7 +21,7 @@ FILES = {"/a/style.css": ("frame_a.css", "text/css; charset=utf-8"),
 CHECK_INS = 3
 SILENT = "The store's page does not say."
 READS_ONE = '<p class="wait">This looks at the store\'s pages and can take up to 5 seconds.</p>'
-READS_ALL = '<p class="wait">This works out every gift again and can take up to 20 seconds.</p>'
+READS_ALL = '<p class="wait">This works out every gift again and can take up to 30 seconds.</p>'
 # The most seconds the brief of 2026-12-30 allows a model. To be replaced by the slowest of five runs once a model has passed.
 LOCAL_SECONDS = {"note": 30, "photo": 45, "thanks": 30}
 # The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high, and the strip is

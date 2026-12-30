@@ -21,8 +21,8 @@ WAIT = "A model on this Sprite's own processor reads this. It can take up to "
 
 
 def task_of(body):
-    """The task without the example that follows it for this model."""
-    return body["messages"][0]["content"].removesuffix("\n\n" + tasks.READ_NOTE_EXAMPLE)
+    """The task without the lines that follow it for this model."""
+    return body["messages"][0]["content"].removesuffix(f"\n\n{tasks.READ_NOTE_HERE}\n\n{tasks.READ_NOTE_EXAMPLE}")
 
 
 class StandIn(unittest.TestCase):
@@ -111,6 +111,15 @@ class Route(StandIn):
         g = agent(["gemini"], {":generateContent": "model_note"})
         g.model.ask(tasks.READ_NOTE, {"note": "hm"})
         self.assertNotIn(b"my boss Ravi", g.sent.calls[-1][2])
+        self.assertNotIn(b"holds only the people the note names", g.sent.calls[-1][2])
+
+    def test_the_example_leaves_out_known_people_the_note_does_not_name(self):
+        known, _, answer = tasks.READ_NOTE_EXAMPLE.partition("Known: ")[2].partition(" Answer: ")
+        known, answer = {p["name"] for p in json.loads(known)}, json.loads(answer)
+        self.assertEqual(len(known), 3)
+        self.assertEqual([p["name"] for p in answer["people"] if p["name"] in known], ["Ravi Menon"])
+        self.assertNotIn("Ravi Menon", tasks.READ_NOTE_EXAMPLE.partition("Known: ")[0])
+        self.assertIn("Ravi Menon", [g["giver"] for g in answer["gifts"]])
 
     def test_the_answers_file_and_the_day_limit(self):
         a = self.agent()
@@ -154,8 +163,32 @@ class ThreeTasks(StandIn):
         a.read_note("My aunt Carol sent a fondue set from Target, and Dave from work gave me a scented candle.")
         self.assertEqual([(g["item"], g["store"]) for g in a.records.gifts()], [("fondue set", "Target"), ("scented candle", "")])
 
+    def test_a_known_person_the_answer_leaves_out_keeps_their_record(self):
+        a = self.agent()
+        a.records.save_person("Carol", ["family"], "tea", [{"name": "birthday", "date": "2027-02-11"}])
+        a.records.save_person("Lupe Tansy", ["choir"], "candles", [{"name": "birthday", "date": "2027-01-30"}])
+        before = a.records.people()
+        a.read_note("My aunt Carol sent a fondue set from Target, and Dave from work gave me a scented candle.")
+        self.assertEqual(a.records.people()[:2], before)
+        self.assertEqual([p["name"] for p in a.records.people()], ["Carol", "Lupe Tansy", "Dave"])
+
+    def test_an_unknown_circle_is_none(self):
+        shape = tasks.SHAPES[tasks.READ_NOTE][1]["properties"]["people"]["items"]["properties"]["circles"]
+        self.assertEqual(shape["minItems"], 1)
+        self.said = json.dumps({"gifts": [{"item": "mug", "giver": "Ann"}, {"item": "owl", "giver": "Bo"}],
+                                "people": [{"name": "Ann", "circles": ["Unknown"]}, {"name": "Bo", "circles": ["unknown", "choir"]}]})
+        a = self.agent()
+        a.read_note("Ann gave me a mug and Bo from choir an owl.")
+        self.assertEqual([(p["name"], p["circles"]) for p in a.records.people()], [("Ann", []), ("Bo", ["choir"])])
+
 
 class Pictures(StandIn):
+    def test_a_photo_gives_the_present_only(self):
+        self.assertEqual(list(tasks.SHAPES[tasks.READ_PHOTO][1]["properties"]["gifts"]["items"]["properties"]), ["item"])
+        self.said = json.dumps({"gifts": [{"item": "scented candle", "store": "Target", "bought": "2026-12-20"}]})
+        a = self.agent()
+        self.assertEqual(a.draft(a.read_photo(b"x", "image/jpeg", "p"))["items"], [{"item": "scented candle", "store": "", "bought": ""}])
+
     def test_only_jpeg_and_png(self):
         a = self.agent()
         for kind in ("image/webp", "image/heic", "image/heif", "image/gif"):

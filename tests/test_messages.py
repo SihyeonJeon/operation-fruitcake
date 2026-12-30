@@ -11,7 +11,7 @@ from tests.support import agent
 from gift_exit import app, config, frame_a, messages, seed, view
 
 SLOW = "This looks at the store's pages and can take up to 5 seconds."
-SLOWEST = "This works out every gift again and can take up to 20 seconds."
+SLOWEST = "This works out every gift again and can take up to 30 seconds."
 
 
 def setUpModule():
