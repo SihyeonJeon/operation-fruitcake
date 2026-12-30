@@ -6,13 +6,14 @@ import sys
 import threading
 import time
 import urllib.parse
+from contextlib import nullcontext
 from email.parser import BytesParser
 from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config, frame_a, messages, page, seed, sweater, view
 from .agent import REFUSALS, Agent, Refused
-from .gateway import GatewayError
+from .gateway import Busy, GatewayError
 from .limits import LimitReached
 from .records import stamp
 
@@ -91,7 +92,8 @@ class Handler(BaseHTTPRequestHandler):
         if config.LOOK == "plain":
             return self.reply(status, getattr(page, name)(*args, **more))
         host = self.headers.get("Host", "").partition(":")[0]
-        self.packed(frame_a.render(host, *getattr(frame_a, name)(*args, **more)).encode(), status=status)
+        here = AGENT.model.name if AGENT and AGENT.model.on_sprite() else ""
+        self.packed(frame_a.render(host, *getattr(frame_a, name)(*args, **more), local_model=here).encode(), status=status)
 
     def log_message(self, form, *args):
         pass
@@ -199,12 +201,14 @@ class Handler(BaseHTTPRequestHandler):
         more = {"form": "typed"} if path == "/photo" else {}
         try:
             fields = self.fields()
-            with WRITING:
+            # Someone whose form needs the model on this Sprite hears that it is busy before waiting for the ledger.
+            asks = path in ("/note", "/photo") or bool(found and found.group(2) == "thanks")
+            with AGENT.model.turn() if asks else nullcontext(), WRITING:
                 back, said = self.act(path, fields, found, read) or (back, "")
         except Refused as no:
             messages.remember(str(no))
             return self.go(back, str(no), **more)
-        except LimitReached as full:
+        except (LimitReached, Busy) as full:
             return self.go(back, str(full), **more)
         except GatewayError:
             return self.go(back, REFUSALS["no answer"], **more)

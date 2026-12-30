@@ -2,9 +2,10 @@
 the thank-you, set the wake-up. The model and the partners propose; rules.py and circles.py decide."""
 import datetime as dt
 import json
+import re
 
 from . import circles, config, rules, tasks, wake
-from .gateway import Gateway, GatewayError
+from .gateway import Busy, Gateway, GatewayError
 from .limits import LimitReached, Limits
 from .pages import Library
 from .partners import DiskFiles, Ears, MergedMemory, Model, files_for, in_context, sentence_id
@@ -17,6 +18,8 @@ REFUSALS = {
     "note needs model": "Reading a note in your own words needs the model connector, and none is connected yet. The form below takes the same facts one by one.",
     "photo needs model": "A photo can't be read yet, because no model is connected. The form takes the same facts one by one.",
     "kind of picture": "That kind of picture can't be read. JPEG, PNG, WebP and HEIC can.",
+    "local kind of picture": "This photo format can't be read here. Send a JPEG or PNG.",
+    "model busy": Busy.TEXT,
     "nothing in photo": "No present could be made out in that photo. The form takes the same facts one by one.",
     "not waiting": "That present isn't waiting to be added.",
     "half a gift": "It needs a name for the present and the person who gave it.",
@@ -71,9 +74,12 @@ class Agent:
             raise Refused(REFUSALS["note needs model"])
         if not heard:
             self.limits.take("note")
-        known = [{"name": p["name"], "circles": p["circles"]} for p in self.records.people()]
-        found = self.model.ask(tasks.READ_NOTE, {"note": note, "today": now().date().isoformat(), "known": known})
-        return self.file(found)
+        people = self.records.people()
+        if self.model.on_sprite():
+            names = [p["name"] for p in people]
+            return self.file(from_copied(self.model.ask(tasks.READ_NOTE, {"note": note, "known": names}), names))
+        known = [{"name": p["name"], "circles": p["circles"]} for p in people]
+        return self.file(self.model.ask(tasks.READ_NOTE, {"note": note, "today": now().date().isoformat(), "known": known}))
 
     def read_photo(self, picture, content_type, name, note=""):
         """A photo of a present or of its gift receipt becomes a draft for the owner to correct. Nothing is in
@@ -82,13 +88,22 @@ class Agent:
             raise Refused(REFUSALS["photo needs model"])
         if content_type not in self.model.PICTURES:
             raise Refused(REFUSALS["kind of picture"])
+        if self.model.on_sprite() and content_type not in self.model.LOCAL_PICTURES:
+            raise Refused(REFUSALS["local kind of picture"])
         self._room(1)
         self._shelf_room()
         self.limits.take("photo")
-        found = self.model.ask(tasks.READ_PHOTO, {"today": now().date().isoformat(), "note": note}, (content_type, picture))
+        here = self.model.on_sprite()
+        found = self.model.ask(tasks.READ_PHOTO, {"note": note} if here else {"today": now().date().isoformat(), "note": note},
+                               (content_type, picture))
         listed = found.get("gifts") if isinstance(found.get("gifts"), list) else []
         items = [{"item": _words(g["item"]), "store": rules.store_named(_words(g.get("store"))) or _words(g.get("store")),
                   "bought": _past(g.get("bought")) or ""} for g in listed if isinstance(g, dict) and _words(g.get("item"))]
+        if here:  # it has named a store and a day the picture doesn't show, and one present twice
+            first = {}
+            for i in items:
+                first.setdefault(key(i["item"]), {"item": i["item"], "store": "", "bought": ""})
+            items = list(first.values())
         if not items:
             raise Refused(REFUSALS["nothing in photo"])
         for old in self.records.rows("select id from drafts where at < ?", stamp(now() - dt.timedelta(days=1))):
@@ -204,7 +219,7 @@ class Agent:
             else:
                 unread.append({"url": url, "why": self.library.why_not(url) or "The page came back without its text."})
         reader, claims, limited = "word patterns", None, ""
-        if pages and self.model.ready():
+        if pages and self.model.takes(tasks.READ_STORE):
             try:
                 claims = self._ask_about(pages, item)
                 reader = self.model.name
@@ -281,7 +296,7 @@ class Agent:
     def _ranked(self, gift, everyone):
         by_id = {p["id"]: p for p in everyone}
         by_name = {key(p["name"]): p for p in everyone}
-        if self.model.ready():
+        if self.model.takes(tasks.PROPOSE):
             try:
                 found = self.model.ask(tasks.PROPOSE, {"gift": gift["item"], "people": [
                     {"name": p["name"], "likes": p["likes"], "occasions": p["occasions"]} for p in everyone],
@@ -375,7 +390,7 @@ class Agent:
         if said:
             self.records.set_gift(gift_id, said=said[:600])
             gift["said"] = said[:600]
-        if not self.model.ready():
+        if not self.model.takes(tasks.THANK, unasked=quietly):
             if quietly:
                 return None
             raise Refused(REFUSALS["draft needs model"])
@@ -386,7 +401,7 @@ class Agent:
         except (GatewayError, KeyError, ValueError, TypeError) as error:
             if quietly:
                 return None
-            if isinstance(error, LimitReached):
+            if isinstance(error, (LimitReached, Busy)):
                 raise
             raise Refused(f"The note could not be drafted: {error}") from None
         self.records.note(gift_id, "thank-you", {"note": note})
@@ -447,6 +462,50 @@ def _words(value, limit=160):
 def _list(value):
     value = value if isinstance(value, list) else [value]
     return [w for w in (_words(v, 60) for v in value) if w][:12]
+
+
+KIN = {"aunt", "auntie", "uncle", "cousin", "grandma", "grandpa", "granny", "gran", "nana", "grandmother", "grandfather", "mum", "mom",
+       "mother", "dad", "father", "sister", "brother", "niece", "nephew", "wife", "husband", "son", "daughter"}
+WORK = {"work", "office", "boss", "colleague", "coworker", "manager", "job"}
+
+
+def circle(how_known, name):
+    """The circle the note's own words put a new person in, under the names the ledger uses."""
+    words = re.findall(r"[^\W\d_]+", f"{how_known} {name}".lower())
+    if KIN.intersection(words):
+        return ["family"]
+    if WORK.intersection(words):
+        return ["work"]
+    if any(w.startswith("neighbo") for w in words):
+        return ["neighbours"]
+    left = re.sub(r"^(?:(?:from|at|in|my|the) +)+", "", how_known.lower().strip()).strip()
+    return [left] if left else []
+
+
+def known_name(name, ledger_names):
+    """The ledger's own spelling of a name. A short name counts when all its words are in exactly one ledger name."""
+    for n in ledger_names:
+        if key(n) == key(name):
+            return n
+    words = lambda text: set(re.findall(r"[^\W\d_]+", text.lower()))
+    fits = [n for n in ledger_names if words(name) and words(name) <= words(n)]
+    return fits[0] if len(fits) == 1 else name
+
+
+def from_copied(found, ledger_names):
+    """What the model on the Sprite copied from a note, as `file` takes it. Only a giver new to the ledger gets an entry in
+    `people`; `file` saves everyone else by name and leaves their circles alone."""
+    known, gifts, people = {key(n) for n in ledger_names}, [], {}
+    for g in found.get("gifts") if isinstance(found.get("gifts"), list) else []:
+        if not isinstance(g, dict):
+            continue
+        giver = known_name(_words(g.get("giver")), ledger_names)
+        present = [known_name(n, ledger_names) for n in _list(g.get("present"))]
+        gifts.append({"item": g.get("item"), "giver": giver, "store": g.get("store"),
+                      "present": [n for n in present if key(n) != key(giver)]})
+        if giver and key(giver) not in known:
+            people.setdefault(key(giver), {"name": giver, "circles": circle(_words(g.get("how_known")), giver)})
+    return {"gifts": gifts, "people": list(people.values())}
 
 
 def _past(value):

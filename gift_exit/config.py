@@ -20,6 +20,7 @@ GATEWAY = os.environ.get("GIFT_EXIT_GATEWAY", "http://sprite.internal/v1/gateway
 PINECONE_INDEX = "gift-exit"
 PINECONE_DOCUMENTS = "gift-exit-docs"
 MODEL_NAME = os.environ.get("GIFT_EXIT_MODEL", "").removeprefix("models/")
+LOCAL = os.environ.get("GIFT_EXIT_LOCAL", "").rstrip("/")  # a model server on this Sprite, such as http://127.0.0.1:8081
 
 WAKE_DAYS_BEFORE = 7
 WAKE_TIME_UTC = "14:00"  # 9 am in New York

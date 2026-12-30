@@ -1,0 +1,19 @@
+[Unit]
+Description=gift-exit-model
+After=network.target
+
+# When memory runs short this server goes first; gift-exit.service has the opposite score.
+[Service]
+User=sprite
+WorkingDirectory=/home/sprite/gift-exit-model
+Environment=HOME=/home/sprite LD_LIBRARY_PATH=/home/sprite/gift-exit-model/llama
+ExecStart=/home/sprite/gift-exit-model/llama/llama-server --host 127.0.0.1 --port 8081 --threads 8 --ctx-size 4096 --parallel 1 \
+  --no-ui --reasoning off --cache-ram 0 --image-max-tokens 1024 \
+  --model weights/gemma-4-E2B-it-Q4_0.gguf --mmproj weights/mmproj-gemma-4-E2B-it-Q8_0.gguf
+Restart=always
+RestartSec=1
+MemoryMax=5G
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target

@@ -22,6 +22,8 @@ CHECK_INS = 3
 SILENT = "The store's page does not say."
 READS_ONE = '<p class="wait">This looks at the store\'s pages and can take up to 5 seconds.</p>'
 READS_ALL = '<p class="wait">This works out every gift again and can take up to 30 seconds.</p>'
+# The slowest of three runs each on the Sprite on 2026-12-30 (note 5.73 s, photo 6.78 s, thank-you 3.67 s), rounded up to the next 5.
+LOCAL_SECONDS = {"note": 10, "photo": 10, "thanks": 5}
 # The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high, and the strip is
 # long enough for a window 1920 px wide, where it is 28 px high.
 LONG, DROP, LONGEST = 6400, 93, 84
@@ -134,8 +136,9 @@ def occasion(o):
     return f'{e(o["name"])}, {day(o["date"])}' if o else "no occasion recorded"
 
 
-def render(host, title, body, here=None, under=None):
-    """The frame of every page. `here` is None on the home page, which has no side navigation."""
+def render(host, title, body, here=None, under=None, local_model=""):
+    """The frame of every page. `here` is None on the home page, which has no side navigation. `local_model` is the name
+    of a model that runs on this Sprite."""
     name = e(config.PRODUCT_NAME)
     if here is not None:
         mark = {here: ' aria-current="page"', under: ' aria-current="true"'}
@@ -150,7 +153,7 @@ def render(host, title, body, here=None, under=None):
 {body}
 <footer class="who">
 <p class="where">{e(host)}</p>
-<p class="what">An unofficial program, run by one agent on a Fly.io Sprite.</p>
+<p class="what">An unofficial program, run by one agent on a Fly.io Sprite.{f" Its model, {e(local_model)}, runs on this Sprite{chr(39)}s own processor." if local_model else ""}</p>
 <ul>{"".join(f'<li><a href="{to}">{words}</a></li>' for to, words in FOOT)}</ul>
 </footer></body></html>"""
 
@@ -195,6 +198,13 @@ def check_ins(s):
             f'<ul class="checkins">{"".join(lines)}</ul>')
 
 
+def reads_here(s, kind):
+    """What a form for the model on this Sprite says about the wait."""
+    if not s["connected"]["model_on_sprite"]:
+        return ""
+    return f'<p class="wait">A model on this Sprite\'s own processor reads this. It can take up to {LOCAL_SECONDS[kind]} seconds.</p>'
+
+
 def intake(s):
     model = s["connected"]["model"]
     used = ", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for kind, x in s["limits"].items() if kind in ("note", "photo", "model"))
@@ -205,9 +215,9 @@ def intake(s):
              '<p><label>Anything to add <input name="note" maxlength="160"></label></p><p>You check every field before the gift is added.</p>')
     by_model = f"""
 <h3 id="tell">Tell it in your own words</h3>
-{form("/note", note, "Read the note", main=True)}
+{form("/note", note, "Read the note", main=True)}{reads_here(s, "note")}
 <h3>Or send a photo</h3>
-{form("/photo", photo, "Read the photo", files=True)}""" if model else ""
+{form("/photo", photo, "Read the photo", files=True)}{reads_here(s, "photo")}""" if model else ""
     return f"""<h2 id="new">Open a new case</h2>{by_model}
 <h3 id="typed">{"Or fill" if model else "Fill"} in the form</h3>
 {form("/gift", facts(), "Add to the file", main=True)}{READS_ONE}{page.store_names(s)}
@@ -377,7 +387,7 @@ def gift(g, s, message=None):
         out.append(f'<h2 id="on">A new home</h2>{new_home(g)}')
     if s["connected"]["model"]:
         out.append('<h2 id="thanks">Cover story</h2><p>A thank-you note that says only what you said you liked.</p>'
-                   + form(f'/gift/{g["id"]}/thanks', '<p><label>What you liked about it <input name="said" maxlength="400"></label></p>', "Draft it", main=True)
+                   + form(f'/gift/{g["id"]}/thanks', '<p><label>What you liked about it <input name="said" maxlength="400"></label></p>', "Draft it", main=True) + reads_here(s, "thanks")
                    + (record((("Draft", e(note["note"])),)) if note else ""))
     if g["open"]:
         out.append(f'<h2 id="decide">Close the case</h2>{close(g, s)}')

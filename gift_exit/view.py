@@ -81,6 +81,6 @@ def state(agent, full=False):
         "wakes": agent.waker.pending(),
         "limits": agent.limits.today(),
         "stores": sorted(rules.STORES),
-        "connected": {"pinecone": "pinecone" in granted, "model": agent.model.name if agent.model.ready() else None,
+        "connected": {"pinecone": "pinecone" in granted, "model": agent.model.name if agent.model.ready() else None, "model_on_sprite": agent.model.on_sprite(),
                       "deepgram": "deepgram" in granted, "box": "box" in granted},
     }
