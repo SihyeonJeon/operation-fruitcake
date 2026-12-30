@@ -8,9 +8,10 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 
-from . import config, rules
-from .gateway import Gateway, GatewayError, NotConnected
+from . import config, rules, tasks
+from .gateway import Busy, Gateway, GatewayError, NotConnected, http
 from .records import now, stamp
 
 
@@ -273,20 +274,48 @@ class Model:
     """One call: a task, the material and perhaps a picture in, one JSON object out. The gateway
     is asked for the whole answer at once, with no streaming."""
 
-    ROUTES = ("gemini", "openrouter")
+    ROUTES = ("gemini", "openrouter", "local")
     PICTURES = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+    # `local` is a llama.cpp server on this Sprite's own processor, used when no connector for a model is granted. It answers
+    # one call at a time, and other parts of the agent do the two tasks that aren't listed.
+    LOCAL_TASKS = (tasks.READ_NOTE, tasks.READ_PHOTO, tasks.THANK)
+    LOCAL_PICTURES = ("image/jpeg", "image/png")
+    LOCAL_TIMEOUT = 90
 
-    def __init__(self, gateway=None, name=None, limits=None, records=None):
+    def __init__(self, gateway=None, name=None, limits=None, records=None, local=None):
         self.gateway = gateway or Gateway()
         self.name = config.MODEL_NAME if name is None else name
         self.limits, self.records = limits, records
+        self.local = config.LOCAL if local is None else local
+        self.lock = threading.RLock()  # reentrant: a request takes its turn first, and its calls take it again
 
     def route(self):
         granted = self.gateway.connections()
-        return next((r for r in self.ROUTES if r in granted), None)
+        return next((r for r in self.ROUTES if (self.local if r == "local" else r in granted)), None)
 
     def ready(self):
         return bool(self.route() and self.name)
+
+    def takes(self, task, unasked=False):
+        """Whether this task goes to the model. `unasked` is work no one pressed a button for: a draft for each gift
+        would keep the model on this Sprite busy for minutes after a reset, so that one waits to be asked."""
+        return self.ready() and (self.route() != "local" or (task in self.LOCAL_TASKS and not unasked))
+
+    def on_sprite(self):
+        return self.ready() and self.route() == "local"
+
+    @contextmanager
+    def turn(self):
+        """The model on this Sprite answers one caller at a time. A second one is told so at once."""
+        if not self.on_sprite():
+            yield
+            return
+        if not self.lock.acquire(blocking=False):
+            raise Busy
+        try:
+            yield
+        finally:
+            self.lock.release()
 
     def ask(self, task, material, picture=None, fresh=False):
         """`picture` is (media type, bytes). The same question asked again is answered from the
@@ -299,10 +328,11 @@ class Model:
         known = None if fresh or not self.records else self.records.one("select body from answers where key=?", key)
         if known:
             return json.loads(known["body"])
-        if self.limits:
-            self.limits.take("model")
         try:
-            found = self._ask(task, text, picture)
+            with self.turn():
+                if self.limits:
+                    self.limits.take("model")
+                found = self._ask(task, text, picture)
         except (KeyError, IndexError, TypeError, AttributeError, ValueError) as error:
             raise GatewayError(f"The model's answer could not be read: {type(error).__name__}") from None
         if self.records:
@@ -312,9 +342,8 @@ class Model:
         return found
 
     def _ask(self, task, text, picture):
-        if self.route() == "gemini":
-            return self._object(self._gemini(task, text, picture))
-        return self._object(self._openrouter(task, text, picture))
+        ask = {"gemini": self._gemini, "openrouter": self._openrouter, "local": self._local}[self.route()]
+        return self._object(ask(task, text, picture))
 
     def _gemini(self, task, text, picture):
         parts = [{"text": text}]
@@ -332,15 +361,27 @@ class Model:
             raise GatewayError(f"The model stopped before the end: {first['finishReason']}")
         return "".join(p.get("text", "") for p in first["content"]["parts"] if not p.get("thought"))
 
-    def _openrouter(self, task, text, picture):
+    def _chat(self, task, text, picture):
         said = text
         if picture:
             said = [{"type": "text", "text": text}, {"type": "image_url", "image_url": {
                 "url": f"data:{picture[0]};base64,{base64.b64encode(picture[1]).decode()}"}}]
-        answer = self.gateway.call("openrouter", "POST", "api/v1/chat/completions", {
-            "model": self.name, "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": task}, {"role": "user", "content": said}]})
+        return {"model": self.name, "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": task}, {"role": "user", "content": said}]}
+
+    def _openrouter(self, task, text, picture):
+        answer = self.gateway.call("openrouter", "POST", "api/v1/chat/completions", self._chat(task, text, picture))
         return answer["choices"][0]["message"]["content"]
+
+    def _local(self, task, text, picture):
+        body = json.dumps({**self._chat(task, text, picture), "temperature": 0.2}).encode()
+        try:
+            status, answer = http("POST", f"{self.local}/v1/chat/completions", body, {"Content-Type": "application/json"}, self.LOCAL_TIMEOUT)
+        except GatewayError:
+            raise GatewayError("The model on this Sprite did not answer.") from None
+        if status >= 300:
+            raise GatewayError(f"The model on this Sprite answered {status}: {answer[:300].decode(errors='replace')}")
+        return json.loads(answer)["choices"][0]["message"]["content"]
 
     @staticmethod
     def _object(out):

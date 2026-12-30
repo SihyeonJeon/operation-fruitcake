@@ -4,7 +4,7 @@ import datetime as dt
 import json
 
 from . import circles, config, rules, tasks, wake
-from .gateway import Gateway, GatewayError
+from .gateway import Busy, Gateway, GatewayError
 from .limits import LimitReached, Limits
 from .pages import Library
 from .partners import DiskFiles, Ears, MergedMemory, Model, files_for, in_context, sentence_id
@@ -17,6 +17,8 @@ REFUSALS = {
     "note needs model": "Reading a note in your own words needs the model connector, and none is connected yet. The form below takes the same facts one by one.",
     "photo needs model": "A photo can't be read yet, because no model is connected. The form takes the same facts one by one.",
     "kind of picture": "That kind of picture can't be read. JPEG, PNG, WebP and HEIC can.",
+    "local kind of picture": "This photo format can't be read here. Send a JPEG or PNG.",
+    "model busy": Busy.TEXT,
     "nothing in photo": "No present could be made out in that photo. The form takes the same facts one by one.",
     "not waiting": "That present isn't waiting to be added.",
     "half a gift": "It needs a name for the present and the person who gave it.",
@@ -82,6 +84,8 @@ class Agent:
             raise Refused(REFUSALS["photo needs model"])
         if content_type not in self.model.PICTURES:
             raise Refused(REFUSALS["kind of picture"])
+        if self.model.on_sprite() and content_type not in self.model.LOCAL_PICTURES:
+            raise Refused(REFUSALS["local kind of picture"])
         self._room(1)
         self._shelf_room()
         self.limits.take("photo")
@@ -202,7 +206,7 @@ class Agent:
             else:
                 unread.append({"url": url, "why": self.library.why_not(url) or "The page came back without its text."})
         reader, claims, limited = "word patterns", None, ""
-        if pages and self.model.ready():
+        if pages and self.model.takes(tasks.READ_STORE):
             try:
                 claims = self._ask_about(pages, item)
                 reader = self.model.name
@@ -279,7 +283,7 @@ class Agent:
     def _ranked(self, gift, everyone):
         by_id = {p["id"]: p for p in everyone}
         by_name = {key(p["name"]): p for p in everyone}
-        if self.model.ready():
+        if self.model.takes(tasks.PROPOSE):
             try:
                 found = self.model.ask(tasks.PROPOSE, {"gift": gift["item"], "people": [
                     {"name": p["name"], "likes": p["likes"], "occasions": p["occasions"]} for p in everyone],
@@ -373,7 +377,7 @@ class Agent:
         if said:
             self.records.set_gift(gift_id, said=said[:600])
             gift["said"] = said[:600]
-        if not self.model.ready():
+        if not self.model.takes(tasks.THANK, unasked=quietly):
             if quietly:
                 return None
             raise Refused(REFUSALS["draft needs model"])
@@ -384,7 +388,7 @@ class Agent:
         except (GatewayError, KeyError, ValueError, TypeError) as error:
             if quietly:
                 return None
-            if isinstance(error, LimitReached):
+            if isinstance(error, (LimitReached, Busy)):
                 raise
             raise Refused(f"The note could not be drafted: {error}") from None
         self.records.note(gift_id, "thank-you", {"note": note})

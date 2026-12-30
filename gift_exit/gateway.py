@@ -21,6 +21,15 @@ class NotConnected(GatewayError):
     pass
 
 
+class Busy(GatewayError):
+    """The model on this Sprite has another caller's question. The message is written for the owner."""
+
+    TEXT = "The model is reading something else. Try again in a minute."
+
+    def __init__(self):
+        super().__init__(self.TEXT)
+
+
 def http(method, url, body=None, headers=None, timeout=125):
     request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     try:
