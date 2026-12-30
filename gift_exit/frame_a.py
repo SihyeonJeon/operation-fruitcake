@@ -20,8 +20,8 @@ FILES = {"/a/style.css": ("frame_a.css", "text/css; charset=utf-8"),
          "/a/bold.woff2": ("fonts/PublicSans-Bold.woff2", "font/woff2")}
 CHECK_INS = 3
 SILENT = "The store's page does not say."
-READS_ONE = '<p class="wait">This reads the store\'s pages and can take up to 5 seconds.</p>'
-READS_ALL = '<p class="wait">This reads every store\'s pages again and can take up to 15 seconds.</p>'
+READS_ONE = '<p class="wait">This looks at the store\'s pages and can take up to 5 seconds.</p>'
+READS_ALL = '<p class="wait">This works out every gift again and can take up to 20 seconds.</p>'
 # The tinsel in units of the sweater's drawing. The longest stroke is as long as the strip is high, and the strip is
 # long enough for a window 1920 px wide, where it is 28 px high.
 LONG, DROP, LONGEST = 6400, 93, 84
@@ -189,7 +189,7 @@ def check_ins(s):
 
 def intake(s):
     model = s["connected"]["model"]
-    used = ", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for kind, x in s["limits"].items() if kind in (("note", "photo", "model") if model else ("photo",)))
+    used = ", ".join(f'{x["used"]} of {x["limit"]} {x["name"]}' for kind, x in s["limits"].items() if kind in ("note", "photo", "model"))
     note = ('<textarea name="note" maxlength="2000" required aria-labelledby="tell" '
             'placeholder="Aunt Carol gave me a waffle maker from Target and Dave from work gave me a candle"></textarea>')
     photo = ('<p><label>The present or its gift receipt <input type="file" name="photo" '
@@ -203,7 +203,7 @@ def intake(s):
     return f"""<h2 id="new">Open a new case</h2>{by_model}
 <h3 id="typed">{"Or fill" if model else "Fill"} in the form</h3>
 {form("/gift", facts(), "Add to the file", main=True)}{READS_ONE}{page.store_names(s)}
-<p>Used today: {e(used)}.</p>
+{f"<p>Used today: {e(used)}.</p>" if model else ""}
 <p id="reset">The household on this page is invented. Anyone can write to it, and anyone can put it back as it was.</p>
 {form("/reset", "", "Reset the household")}{READS_ALL}
 {"" if s["connected"]["pinecone"] else '<p class="refusal">Not connected yet: Pinecone.</p>'}"""
@@ -335,7 +335,8 @@ def event(h):
     if kind == "refused":
         return f'Not given to {b["person"]}. {" ".join(b["why"])}'
     if kind == "decided":
-        return f'Marked as {b["state"]}.' + (f' To {b["to"]}.' if b.get("to") else "")
+        broken = f' Outside the circle rule: {" ".join(b["against_the_rule"])}' if b.get("against_the_rule") else ""
+        return (f'Marked as given to {b["to"]}.' if b.get("to") else f'Marked as {b["state"]}.') + broken
     if kind == "thank-you":
         return "Thank-you note drafted."
     return f"{kind}: {page._event(b)}"

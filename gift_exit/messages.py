@@ -11,7 +11,7 @@ from .records import DECIDED
 from .view import day
 
 KEPT, RESET, MORE = "Kept with the gift.", "The invented household is back as it was.", "Added. There is more in this photo."
-OPENED, CHECKED = "Case opened.", "The store's pages are checked again."
+OPENED, CHECKED = "Case opened.", "Worked out again."
 OFF = " The pin is off the sweater."
 UNSCHEDULED = "Saved, but the wake-up could not be scheduled: "
 LONGEST = 400

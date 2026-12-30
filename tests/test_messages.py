@@ -10,8 +10,8 @@ from html import escape, unescape
 from tests.support import agent
 from gift_exit import app, config, frame_a, messages, seed, view
 
-SLOW = "This reads the store's pages and can take up to 5 seconds."
-SLOWEST = "This reads every store's pages again and can take up to 15 seconds."
+SLOW = "This looks at the store's pages and can take up to 5 seconds."
+SLOWEST = "This works out every gift again and can take up to 20 seconds."
 
 
 def setUpModule():
@@ -62,7 +62,7 @@ class After(Site):
         for path, fields, there, said in (
                 ("/gift", self.GNOME, "/gift/13", "Case opened."),
                 ("/gift/1/plan", {"person": self.who("Lupe Tansy")}, "/gift/1", "Planned for Lupe Tansy on 30 January 2027."),
-                ("/gift/1/work", {}, "/gift/1", "The store's pages are checked again."),
+                ("/gift/1/work", {}, "/gift/1", "Worked out again."),
                 ("/gift/1/day", {"day": "2028-03-05"}, "/gift/1", "Last day set to 5 March 2028."),
                 ("/gift/1/decide", {"state": "returned"}, "/gift/1", "Marked as returned. The pin is off the sweater."),
                 ("/gift/2/decide", {"state": "kept"}, "/gift/2", "Marked as kept. The pin is off the sweater."),
@@ -152,7 +152,7 @@ class Without(Site):
         home, case = self.get("/"), self.get("/gift/1")
         self.assertEqual(re.findall(r'action="(/\w+)"', home), ["/gift", "/reset"])
         self.assertIn('<h2 id="new">Open a new case</h2>\n<h3 id="typed">Fill in the form</h3>', home)
-        self.assertIn("<p>Used today: 0 of 20 photos and papers.</p>", home)
+        self.assertNotIn("Used today", home)
         self.assertIn('<p class="refusal">Not connected yet: Pinecone.</p>', home)
         for html in (home, case):
             self.assertNotRegex(html, "(?i)own words|send a photo|cover story|thank|the model")
@@ -202,8 +202,11 @@ class History(Site):
         self.assertEqual(self.lines(1), [
             "Case opened. Given by Aunt Marigold.", "Last day set to 5 March 2028.",
             "Not given to Uncle Thaddeus. Uncle Thaddeus was there when you opened it. Uncle Thaddeus and Aunt Marigold are both in your family circle.",
-            "Planned for Lupe Tansy on 30 January 2027.", "Thank-you note drafted.", "smelled: like pine", "Marked as passed on. To Lupe Tansy."])
+            "Planned for Lupe Tansy on 30 January 2027.", "Thank-you note drafted.", "smelled: like pine", "Marked as given to Lupe Tansy."])
         self.assertEqual(self.lines(2), ["Case opened. Given by Uncle Thaddeus.", "Marked as returned."])
+        barnaby = a.records.gift(3)["giver_id"]
+        a.give(3, barnaby, already=True)
+        self.assertRegex(self.lines(3)[-1], r"^Marked as given to Barnaby Quill\. Outside the circle rule: .+\.$")
         html = self.get("/gift/1")
         for line in self.lines(1):
             self.assertIn(f"</b> {escape(line)}</td>", html)
